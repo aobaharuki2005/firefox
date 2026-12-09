@@ -57,6 +57,29 @@
 #include "common/mac/file_id.h"
 #include "common/mac/macho_id.h"
 #include "common/mac/string_utilities.h"
+#include <sys/utsname.h>
+
+static int readVersion() {
+    struct utsname info;
+    if (uname(&info) != 0) {
+        return 0;
+    }
+    if (strcmp(info.sysname, "Darwin") != 0) {
+        return 0;
+    }
+    char* dot = strchr(info.release, '.');
+    if (!dot) {
+        return 0;
+    }
+    int version = atoi(info.release);
+    return version;
+}
+static int darwinVersion() {
+    static int darwin_version = readVersion();
+    return darwin_version;
+}
+using namespace mozilla;
+
 
 using MacStringUtils::ConvertToString;
 using MacStringUtils::IntegerValueAtIndex;
@@ -1610,7 +1633,8 @@ bool MinidumpGenerator::WriteCVRecord(MDRawModule *module, int cpu_type, int cpu
   // https://bugzilla.mozilla.org/show_bug.cgi?id=1676102.
   while (true) {
     if (in_memory) {
-      if (out_of_process && !dyld_or_in_dyld_shared_cache) {
+      if ((out_of_process && !dyld_or_in_dyld_shared_cache)
+              || (darwinVersion() <= 13)) {
         break;
       }
       MacFileUtilities::MachoID macho(module_path,

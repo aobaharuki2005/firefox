@@ -1058,7 +1058,7 @@ nsTArray<uint8_t> gfxPlatformMac::GetPlatformCMSOutputProfileData() {
     return nsTArray<uint8_t>();
   }
 
-  CFDataRef iccp = ::CGColorSpaceCopyICCData(cspace);
+  CFDataRef iccp = ::CGColorSpaceCopyICCProfile(cspace);
 
   ::CFRelease(cspace);
 
@@ -1080,4 +1080,9 @@ nsTArray<uint8_t> gfxPlatformMac::GetPlatformCMSOutputProfileData() {
   return result;
 }
 
-bool gfxPlatformMac::CheckVariationFontSupport() { return true; }
+bool gfxPlatformMac::CheckVariationFontSupport() {
+  // Native variation APIs before 10.13 are buggy; software instancing is
+  // opt-in. (Note that Safari also requires 10.13 for variation-font support.)
+  return nsCocoaFeatures::OnHighSierraOrLater() ||
+         StaticPrefs::gfx_font_rendering_legacy_macos_variations_AtStartup();
+}

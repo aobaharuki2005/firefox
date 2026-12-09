@@ -180,6 +180,7 @@
 
 #ifdef XP_UNIX
 #  include <errno.h>
+#  include <limits.h>
 #  include <pwd.h>
 #  include <string.h>
 #  include <sys/resource.h>
@@ -4191,7 +4192,15 @@ void mozilla::startup::IncreaseDescriptorLimits() {
     } else {
       rlim.rlim_cur = kFDs;
     }
-    if (setrlimit(RLIMIT_NOFILE, &rlim) != 0) {
+    int rv = setrlimit(RLIMIT_NOFILE, &rlim);
+#  ifdef XP_DARWIN
+    // Before macOS 11, values above OPEN_MAX fail with EINVAL.
+    if (rv != 0 && errno == EINVAL && rlim.rlim_cur > OPEN_MAX) {
+      rlim.rlim_cur = OPEN_MAX;
+      rv = setrlimit(RLIMIT_NOFILE, &rlim);
+    }
+#  endif
+    if (rv != 0) {
       Output(false, "setrlimit: %s\n", strerror(errno));
     }
   }

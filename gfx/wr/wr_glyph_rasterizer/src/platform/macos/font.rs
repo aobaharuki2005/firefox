@@ -4,24 +4,25 @@
 
 use api::{ColorF, ColorU, FontKey, FontRenderMode, FontSize, GlyphDimensions};
 use api::{FontInstanceFlags, FontVariation, NativeFontHandle};
-use core_foundation::data::CFData;
 use core_foundation::base::TCFType;
 use core_foundation::dictionary::CFDictionary;
-use core_foundation::number::{CFNumber};
-use core_foundation::string::CFString;
+use core_foundation::number::{CFNumber, CFNumberRef};
+use core_foundation::string::{CFString, CFStringRef};
+use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::url::{CFURL, kCFURLPOSIXPathStyle};
 use core_graphics::base::{kCGImageAlphaNoneSkipFirst, kCGImageAlphaPremultipliedFirst};
 use core_graphics::base::{kCGBitmapByteOrder32Little};
 use core_graphics::color_space::CGColorSpace;
 use core_graphics::context::CGContext;
 use core_graphics::context::{CGBlendMode, CGTextDrawingMode};
+use core_graphics::data_provider::CGDataProvider;
 use core_graphics::font::{CGFont, CGGlyph};
 use core_graphics::geometry::{CGAffineTransform, CGPoint, CGSize};
 use core_graphics::geometry::{CG_AFFINE_TRANSFORM_IDENTITY, CGRect};
-use core_text::font::CTFont;
-use core_text::font_descriptor::{CTFontDescriptor, kCTFontDefaultOrientation};
-use core_text::font_descriptor::{kCTFontURLAttribute, kCTFontVariationAttribute};
-use core_text::font_manager;
+use core_text;
+use core_text::font::{CTFont, CTFontRef};
+use core_text::font_descriptor::kCTFontDefaultOrientation;
+use core_text::font_descriptor::kCTFontURLAttribute;
 use euclid::default::Size2D;
 use crate::gamma_lut::{ColorLut, GammaLut};
 use crate::rasterizer::{FontInstance, FontTransform, GlyphKey};
@@ -29,11 +30,50 @@ use crate::rasterizer::{GlyphFormat, GlyphRasterError, GlyphRasterResult, Raster
 use crate::types::FastHashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
+#[cfg(all(feature = "gecko", target_os = "macos"))]
+use foreign_types::ForeignType;
+
+#[cfg(all(feature = "gecko", target_os = "macos"))]
+extern "C" {
+    fn momiji_legacy_variations_enabled() -> bool;
+    fn momiji_legacy_outlines_enabled() -> bool;
+    fn momiji_legacy_create_font(
+        font: *mut core_graphics::sys::CGFont,
+        variations: *const FontVariation,
+        count: usize,
+    ) -> *mut core_graphics::sys::CGFont;
+    fn momiji_legacy_draw_glyphs(
+        font: CTFontRef,
+        glyphs: *const CGGlyph,
+        positions: *const CGPoint,
+        count: usize,
+        context: *mut std::ffi::c_void,
+    ) -> bool;
+}
+
+fn draw_glyph(ct_font: &CTFont, glyph: CGGlyph, origin: CGPoint, context: &CGContext) -> bool {
+    #[cfg(all(feature = "gecko", target_os = "macos"))]
+    unsafe {
+        if momiji_legacy_outlines_enabled()
+            && momiji_legacy_draw_glyphs(
+                ct_font.as_concrete_TypeRef(),
+                &glyph,
+                &origin,
+                1,
+                context.as_ptr() as *mut _,
+            )
+        {
+            return true;
+        }
+    }
+    ct_font.draw_glyphs(&[glyph], &[origin], context.clone());
+    false
+}
 
 const INITIAL_CG_CONTEXT_SIDE_LENGTH: u32 = 32;
 
 pub struct FontContext {
-    ct_font_descs: FastHashMap<FontKey, CTFontDescriptor>,
+    cg_fonts: FastHashMap<FontKey, CGFont>,
     // Table mapping a sized font key with variations to its instantiated CoreText font.
     ct_fonts: FastHashMap<(FontKey, FontSize, Vec<FontVariation>), CTFont>,
     #[allow(dead_code)]
@@ -200,26 +240,129 @@ fn get_glyph_metrics(
     }
 }
 
-fn new_ct_font_with_variations(ct_font_desc: &CTFontDescriptor, size: f64, variations: &[FontVariation]) -> CTFont {
-    let ct_font = core_text::font::new_from_descriptor(ct_font_desc, size);
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    static kCTFontVariationAxisIdentifierKey: CFStringRef;
+    static kCTFontVariationAxisNameKey: CFStringRef;
+    static kCTFontVariationAxisMinimumValueKey: CFStringRef;
+    static kCTFontVariationAxisMaximumValueKey: CFStringRef;
+    static kCTFontVariationAxisDefaultValueKey: CFStringRef;
+
+    fn CTFontCopyVariationAxes(font: CTFontRef) -> CFArrayRef;
+
+}
+
+fn new_ct_font_with_variations(cg_font: &CGFont, size: f64, variations: &[FontVariation]) -> CTFont {
+    #[cfg(all(feature = "gecko", target_os = "macos"))]
+    unsafe {
+        if momiji_legacy_variations_enabled() {
+            let instance = momiji_legacy_create_font(
+                cg_font.as_ptr(),
+                variations.as_ptr(),
+                variations.len(),
+            );
+            if !instance.is_null() {
+                let instance = CGFont::from_ptr(instance);
+                return core_text::font::new_from_CGFont(&instance, size);
+            }
+            return core_text::font::new_from_CGFont(cg_font, size);
+        }
+    }
+    unsafe {
+        let ct_font = core_text::font::new_from_CGFont(cg_font, size);
     if variations.is_empty() {
         return ct_font;
     }
-    let mut vals: Vec<(CFNumber, CFNumber)> = Vec::with_capacity(variations.len() as usize);
-    for variation in variations {
-        vals.push((CFNumber::from(variation.tag as i64), CFNumber::from(variation.value as f64)));
+        let axes_ref = CTFontCopyVariationAxes(ct_font.as_concrete_TypeRef());
+        if axes_ref.is_null() {
+            return ct_font;
+        }
+        let axes: CFArray<CFDictionary> = TCFType::wrap_under_create_rule(axes_ref);
+        let mut vals: Vec<(CFString, CFNumber)> = Vec::with_capacity(variations.len() as usize);
+        for axis in axes.iter() {
+            if !axis.instance_of::<CFDictionary>() {
+                return ct_font;
+            }
+            let tag_val = match axis.find(kCTFontVariationAxisIdentifierKey as *const _) {
+                Some(tag_ptr) => {
+                    let tag: CFNumber = TCFType::wrap_under_get_rule(*tag_ptr as CFNumberRef);
+                    if !tag.instance_of::<CFNumber>() {
+                        return ct_font;
+                    }
+                    match tag.to_i64() {
+                        Some(val) => val,
+                        None => return ct_font,
+                    }
+                }
+                None => return ct_font,
+            };
+            let mut val = match variations.iter().find(|variation| (variation.tag as i64) == tag_val) {
+                Some(variation) => variation.value as f64,
+                None => continue,
+            };
+
+            let name: CFString = match axis.find(kCTFontVariationAxisNameKey as *const _) {
+                Some(name_ptr) => TCFType::wrap_under_get_rule(*name_ptr as CFStringRef),
+                None => return ct_font,
+            };
+            if !name.instance_of::<CFString>() {
+                return ct_font;
+            }
+
+            let min_val = match axis.find(kCTFontVariationAxisMinimumValueKey as *const _) {
+                Some(min_ptr) => {
+                    let min: CFNumber = TCFType::wrap_under_get_rule(*min_ptr as CFNumberRef);
+                    if !min.instance_of::<CFNumber>() {
+                        return ct_font;
+                    }
+                    match min.to_f64() {
+                        Some(val) => val,
+                        None => return ct_font,
+                    }
+                }
+                None => return ct_font,
+            };
+            let max_val = match axis.find(kCTFontVariationAxisMaximumValueKey as *const _) {
+                Some(max_ptr) => {
+                    let max: CFNumber = TCFType::wrap_under_get_rule(*max_ptr as CFNumberRef);
+                    if !max.instance_of::<CFNumber>() {
+                        return ct_font;
+                    }
+                    match max.to_f64() {
+                        Some(val) => val,
+                        None => return ct_font,
+                    }
+                }
+                None => return ct_font,
+            };
+            let def_val = match axis.find(kCTFontVariationAxisDefaultValueKey as *const _) {
+                Some(def_ptr) => {
+                    let def: CFNumber = TCFType::wrap_under_get_rule(*def_ptr as CFNumberRef);
+                    if !def.instance_of::<CFNumber>() {
+                        return ct_font;
+                    }
+                    match def.to_f64() {
+                        Some(val) => val,
+                        None => return ct_font,
+                    }
+                }
+                None => return ct_font,
+            };
+
+            val = val.max(min_val).min(max_val);
+            if val != def_val {
+                vals.push((name, CFNumber::from(val)));
+            }
     }
     if vals.is_empty() {
         return ct_font;
     }
     let vals_dict = CFDictionary::from_CFType_pairs(&vals);
-    let variation_attribute = unsafe { CFString::wrap_under_get_rule(kCTFontVariationAttribute) };
-    let attrs_dict = CFDictionary::from_CFType_pairs(&[(variation_attribute, vals_dict)]);
-    let ct_var_font_desc = ct_font.copy_descriptor().create_copy_with_attributes(attrs_dict.to_untyped()).unwrap();
-    core_text::font::new_from_descriptor(&ct_var_font_desc, size)
-
+        let cg_var_font = cg_font.create_copy_from_variations(&vals_dict).unwrap();
+        core_text::font::new_from_CGFont_with_variations(&cg_var_font, size, &vals_dict)
 }
 
+}
 // We rely on Gecko to determine whether the font may have color glyphs to avoid
 // needing to load the font ahead of time to query its symbolic traits.
 fn is_bitmap_font(font: &FontInstance) -> bool {
@@ -239,7 +382,7 @@ impl FontContext {
         let gamma = 0.0;
 
         FontContext {
-            ct_font_descs: FastHashMap::default(),
+            cg_fonts: FastHashMap::default(),
             ct_fonts: FastHashMap::default(),
             graphics_context: GraphicsContext::new(),
             gamma_lut: GammaLut::new(contrast, gamma, gamma),
@@ -247,21 +390,21 @@ impl FontContext {
     }
 
     pub fn add_raw_font(&mut self, font_key: &FontKey, bytes: Arc<Vec<u8>>, index: u32) {
-        if self.ct_font_descs.contains_key(font_key) {
+        if self.cg_fonts.contains_key(font_key) {
             return;
         }
 
         assert_eq!(index, 0);
-        let data = CFData::from_arc(bytes);
-        let ct_font_desc = match font_manager::create_font_descriptor_with_data(data) {
+        let data_provider = CGDataProvider::from_buffer(bytes);
+        let cg_font = match CGFont::from_data_provider(data_provider) {
             Err(_) => return,
             Ok(cg_font) => cg_font,
         };
-        self.ct_font_descs.insert(*font_key, ct_font_desc);
+        self.cg_fonts.insert(*font_key, cg_font);
     }
 
     pub fn add_native_font(&mut self, font_key: &FontKey, native_font_handle: NativeFontHandle) {
-        if self.ct_font_descs.contains_key(font_key) {
+        if self.cg_fonts.contains_key(font_key) {
             return;
         }
 
@@ -308,12 +451,12 @@ impl FontContext {
             }
         }
 
-        self.ct_font_descs
-            .insert(*font_key, desc);
+        self.cg_fonts
+            .insert(*font_key, CGFont::from_name(&cf_name).unwrap());
     }
 
     pub fn delete_font(&mut self, font_key: &FontKey) {
-        if let Some(_) = self.ct_font_descs.remove(font_key) {
+        if let Some(_) = self.cg_fonts.remove(font_key) {
             self.ct_fonts.retain(|k, _| k.0 != *font_key);
         }
     }
@@ -335,8 +478,8 @@ impl FontContext {
             match self.ct_fonts.entry((font_key, FontSize::from_f64_px(size), variations.to_vec())) {
                 Entry::Occupied(entry) => Some((*entry.get()).clone()),
                 Entry::Vacant(entry) => {
-                    let ct_font_desc = self.ct_font_descs.get(&font_key)?;
-                    let ct_font = new_ct_font_with_variations(ct_font_desc, size, variations);
+                    let cg_font = self.cg_fonts.get(&font_key)?;
+                    let ct_font = new_ct_font_with_variations(cg_font, size, variations);
                     entry.insert(ct_font.clone());
                     Some(ct_font)
                 }
@@ -647,6 +790,7 @@ impl FontContext {
             }
         };
 
+        let used_raw_outlines;
         {
             let cg_context = self.graphics_context.get_context(&raster_size, glyph_type);
 
@@ -708,7 +852,7 @@ impl FontContext {
                 cg_context.set_text_matrix(&CG_AFFINE_TRANSFORM_IDENTITY);
             }
 
-            ct_font.draw_glyphs(&[glyph], &[draw_origin], cg_context.clone());
+            used_raw_outlines = draw_glyph(&ct_font, glyph, draw_origin, cg_context);
 
             // We'd like to render all the strikes in a single ct_font.draw_glyphs call,
             // passing an array of glyph IDs and an array of origins, but unfortunately
@@ -721,7 +865,7 @@ impl FontContext {
                     x: draw_origin.x + i as f64 * pixel_step,
                     y: draw_origin.y,
                 };
-                ct_font.draw_glyphs(&[glyph], &[origin], cg_context.clone());
+                draw_glyph(&ct_font, glyph, origin, cg_context);
             }
         }
 
@@ -734,7 +878,7 @@ impl FontContext {
             // allowed to write to the alpha channel, because we're done calling
             // CG functions now.
 
-            if smooth {
+            if smooth && !used_raw_outlines {
                 // Convert to linear space for subpixel AA.
                 // We explicitly do not do this for grayscale AA ("Alpha without
                 // smoothing" or Mono) because those rendering modes are not
@@ -760,7 +904,7 @@ impl FontContext {
                 pixel[3] = pixel[1];
             }
 
-            if smooth {
+            if smooth && !used_raw_outlines {
                 // Convert back from linear space into device space, and perform
                 // some "preblending" based on the text color.
                 // In Alpha + smoothing mode, this will also convert subpixel AA
@@ -784,6 +928,7 @@ impl FontContext {
             },
             format: match glyph_type {
                 GlyphType::Bitmap => GlyphFormat::ColorBitmap,
+                GlyphType::Vector if used_raw_outlines => GlyphFormat::Alpha,
                 GlyphType::Vector => font.get_glyph_format(),
             },
             bytes: rasterized_pixels,

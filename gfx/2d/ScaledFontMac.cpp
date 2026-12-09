@@ -19,7 +19,12 @@
 #ifdef MOZ_WIDGET_UIKIT
 #  include <CoreFoundation/CoreFoundation.h>
 #endif
+#include "gfxPlatform.h"  // just for HasVariationFontSupport()
+#include "nsCocoaFeatures.h"
 #include "mozilla/gfx/Logging.h"
+#ifdef MOZ_WIDGET_COCOA
+#  include "LegacyMacFont.h"
+#endif
 
 #ifdef MOZ_WIDGET_COCOA
 // prototype for private API
@@ -100,10 +105,10 @@ CTFontRef CreateCTFontFromCGFontWithVariations(CGFontRef aCGFont, CGFloat aSize,
     return ctFont.forget();
   }
 #endif
-
   // Older implementation used up to macOS 12.
   CTFontRef ctFont;
-  if (aInstalledFont) {
+  if (nsCocoaFeatures::OnSierraExactly() ||
+        (aInstalledFont && nsCocoaFeatures::OnHighSierraOrLater())) {
     AutoRelease<CFDictionaryRef> vars(CGFontCopyVariations(aCGFont));
     if (vars) {
       AutoRelease<CFDictionaryRef> varAttr(CFDictionaryCreate(
@@ -373,6 +378,17 @@ bool UnscaledFontMac::GetFontDescriptor(FontDescriptorOutput aCb,
     return false;
   }
 
+  // Bug 1690235: using a font descriptor may fail for variation fonts
+  // on systems prior to 10.15, so we return false in this case.
+  if (gfxPlatform::GetPlatform()->HasVariationFontSupport() &&
+      !nsCocoaFeatures::OnCatalinaOrLater()) {
+    CFDataRef data = CGFontCopyTableForTag(mFont, 0x66766172);  // 'fvar'
+    if (data) {
+      CFRelease(data);
+      return false;
+    }
+  }
+
   AutoRelease<CFStringRef> psname(CGFontCopyPostScriptName(mFont));
   if (!psname) {
     return false;
@@ -433,6 +449,11 @@ static void CollectVariationsFromDictionary(const void* aKey,
 
 static bool GetVariationsForCTFont(CTFontRef aCTFont,
                                    std::vector<FontVariation>* aOutVariations) {
+  // Avoid calling potentially buggy variation APIs on pre-Sierra macOS
+  // versions (see bug 1331683)
+  if (!nsCocoaFeatures::OnSierraOrLater()) {
+    return true;
+  }
   if (!aCTFont) {
     return true;
   }
@@ -449,8 +470,8 @@ static bool GetVariationsForCTFont(CTFontRef aCTFont,
 bool ScaledFontMac::GetFontInstanceData(FontInstanceDataOutput aCb,
                                         void* aBaton) {
   // Collect any variation settings that were incorporated into the CTFont.
-  std::vector<FontVariation> variations;
-  if (!GetVariationsForCTFont(mCTFont, &variations)) {
+  std::vector<FontVariation> variations = mLegacyVariations;
+  if (variations.empty() && !GetVariationsForCTFont(mCTFont, &variations)) {
     return false;
   }
 
@@ -464,7 +485,11 @@ bool ScaledFontMac::GetWRFontInstanceOptions(
     Maybe<wr::FontInstanceOptions>* aOutOptions,
     Maybe<wr::FontInstancePlatformOptions>* aOutPlatformOptions,
     std::vector<FontVariation>* aOutVariations) {
-  GetVariationsForCTFont(mCTFont, aOutVariations);
+  if (!mLegacyVariations.empty()) {
+    *aOutVariations = mLegacyVariations;
+  } else {
+    GetVariationsForCTFont(mCTFont, aOutVariations);
+  }
 
   wr::FontInstanceOptions options = {};
   options.render_mode = wr::FontRenderMode::Subpixel;
@@ -506,6 +531,12 @@ ScaledFontMac::InstanceData::InstanceData(
 static CFDictionaryRef CreateVariationDictionaryOrNull(
     CGFontRef aCGFont, CFArrayRef& aCGAxesCache, CFArrayRef& aCTAxesCache,
     uint32_t aVariationCount, const FontVariation* aVariations) {
+  // Avoid calling potentially buggy variation APIs on pre-Sierra macOS
+  // versions (see bug 1331683)
+  if (!nsCocoaFeatures::OnSierraOrLater()) {
+    return nullptr;
+  }
+
   if (!aCGAxesCache) {
     aCGAxesCache = CGFontCopyVariationAxes(aCGFont);
     if (!aCGAxesCache) {
@@ -615,6 +646,12 @@ static CFDictionaryRef CreateVariationDictionaryOrNull(
 static CFDictionaryRef CreateVariationTagDictionaryOrNull(
     CTFontRef aCTFont, uint32_t aVariationCount,
     const FontVariation* aVariations) {
+  // Avoid calling potentially buggy variation APIs on pre-Sierra macOS
+  // versions (see bug 1331683)
+  if (!nsCocoaFeatures::OnSierraOrLater()) {
+    return nullptr;
+  }
+
   AutoRelease<CFArrayRef> axes(CTFontCopyVariationAxes(aCTFont));
   CFIndex axisCount = CFArrayGetCount(axes);
 
@@ -703,6 +740,18 @@ CGFontRef UnscaledFontMac::CreateCGFontWithVariations(
   }
   MOZ_ASSERT(aVariations);
 
+#ifdef MOZ_WIDGET_COCOA
+  if (momiji_legacy_variations_enabled()) {
+    std::vector<MomijiFontVariation> variations;
+    variations.reserve(aVariationCount);
+    for (uint32_t i = 0; i < aVariationCount; ++i) {
+      variations.push_back({aVariations[i].mTag, aVariations[i].mValue});
+    }
+    return momiji_legacy_create_font(aFont, variations.data(),
+                                     variations.size());
+  }
+#endif
+
   AutoRelease<CFDictionaryRef> varDict(CreateVariationDictionaryOrNull(
       aFont, aCGAxesCache, aCTAxesCache, aVariationCount, aVariations));
   if (!varDict) {
@@ -725,7 +774,11 @@ already_AddRefed<ScaledFont> UnscaledFontMac::CreateScaledFont(
   const ScaledFontMac::InstanceData& instanceData =
       *reinterpret_cast<const ScaledFontMac::InstanceData*>(aInstanceData);
   RefPtr<ScaledFontMac> scaledFont;
-  if (mFontDesc) {
+  bool legacyVariations = false;
+#ifdef MOZ_WIDGET_COCOA
+  legacyVariations = momiji_legacy_variations_enabled();
+#endif
+  if (mFontDesc && !(legacyVariations && aNumVariations)) {
     AutoRelease<CTFontRef> font(
         CTFontCreateWithFontDescriptor(mFontDesc, aGlyphSize, nullptr));
     if (aNumVariations > 0) {
@@ -761,6 +814,9 @@ already_AddRefed<ScaledFont> UnscaledFontMac::CreateScaledFont(
                                    instanceData.mUseFontSmoothing,
                                    instanceData.mApplySyntheticBold,
                                    instanceData.mHasColorGlyphs);
+    if (legacyVariations && fontRef != mFont) {
+      scaledFont->SetLegacyVariations(aVariations, aNumVariations);
+    }
   }
   return scaledFont.forget();
 }

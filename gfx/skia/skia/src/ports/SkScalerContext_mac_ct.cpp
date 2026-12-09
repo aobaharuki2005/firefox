@@ -10,6 +10,9 @@
 
 #ifdef SK_BUILD_FOR_MAC
 #import <ApplicationServices/ApplicationServices.h>
+#ifdef MOZ_SKIA
+#include "mozilla/gfx/LegacyMacFont.h"
+#endif
 #endif
 
 #ifdef SK_BUILD_FOR_IOS
@@ -51,6 +54,45 @@
 #include "src/utils/mac/SkUniqueCFRef.h"
 
 #include <algorithm>
+
+#include <sys/utsname.h>
+
+// i'm blue--da ba dee, da ba dai, daba dee daba dai--box (@blueboxd)
+// See Source/WebKit/chromium/base/mac/mac_util.mm DarwinMajorVersionInternal for original source.
+static int readVersion() {
+    struct utsname info;
+    if (uname(&info) != 0) {
+        SkDebugf("uname failed\n");
+        return 0;
+    }
+    if (strcmp(info.sysname, "Darwin") != 0) {
+        SkDebugf("unexpected uname sysname %s\n", info.sysname);
+        return 0;
+    }
+    char* dot = strchr(info.release, '.');
+    if (!dot) {
+        SkDebugf("expected dot in uname release %s\n", info.release);
+        return 0;
+    }
+    int version = atoi(info.release);
+    if (version == 0) {
+        SkDebugf("could not parse uname release %s\n", info.release);
+    }
+    return version;
+}
+static int darwinVersion() {
+    static int darwin_version = readVersion();
+    return darwin_version;
+}
+static bool isLion() {
+    return darwinVersion() == 11;
+}
+static bool isMountainLion() {
+    return darwinVersion() == 12;
+}
+static bool isMavericks() {
+    return darwinVersion() == 13;
+}
 
 class SkDescriptor;
 
@@ -288,7 +330,14 @@ CGRGBPixel* SkScalerContext_Mac::Offscreen::getCG(const SkScalerContext_Mac& con
     // So always make the font transform identity and place the transform on the context.
     point = CGPointApplyAffineTransform(point, context.fInvTransform);
 
-    CTFontDrawGlyphs(context.fCTFont.get(), &glyphID, &point, 1, fCG.get());
+#if defined(MOZ_SKIA) && defined(SK_BUILD_FOR_MAC)
+    if (!momiji_legacy_outlines_enabled() ||
+        !momiji_legacy_draw_glyphs(context.fCTFont.get(), &glyphID, &point, 1,
+                                 fCG.get()))
+#endif
+    {
+        CTFontDrawGlyphs(context.fCTFont.get(), &glyphID, &point, 1, fCG.get());
+    }
 
     SkASSERT(rowBytesPtr);
     *rowBytesPtr = rowBytes;
@@ -336,7 +385,7 @@ SkScalerContext::GlyphMetrics SkScalerContext_Mac::generateMetrics(const SkGlyph
         // is rare, so we won't incur a big performance cost for this extra check.
         // Avoid trying to create a path from a color font due to crashing on 10.9.
         if (0 == cgAdvance.width && 0 == cgAdvance.height &&
-            SkMask::kARGB32_Format != glyph.maskFormat()) {
+            SkMask::kARGB32_Format != glyph.maskFormat()  && !isMavericks()) {
             SkUniqueCFRef<CGPathRef> path(CTFontCreatePathForGlyph(fCTFont.get(), cgGlyph,nullptr));
             if (!path || CGPathIsEmpty(path.get())) {
                 return mx;
@@ -632,6 +681,8 @@ public:
 
 std::optional<SkScalerContext::GeneratedPath>
 SkScalerContext_Mac::generatePath(const SkGlyph& glyph) {
+    if(isMavericks())
+        return {};
     SkScalar scaleX = SK_Scalar1;
     SkScalar scaleY = SK_Scalar1;
 
@@ -666,7 +717,15 @@ SkScalerContext_Mac::generatePath(const SkGlyph& glyph) {
     }
 
     CGGlyph cgGlyph = SkTo<CGGlyph>(glyph.getGlyphID());
-    SkUniqueCFRef<CGPathRef> cgPath(CTFontCreatePathForGlyph(fCTFont.get(), cgGlyph, &xform));
+    CGPathRef rawPath = nullptr;
+#if defined(MOZ_SKIA) && defined(SK_BUILD_FOR_MAC)
+    if (momiji_legacy_outlines_enabled()) {
+        rawPath = momiji_legacy_create_glyph_path(fCTFont.get(), cgGlyph, &xform);
+    }
+#endif
+    SkUniqueCFRef<CGPathRef> cgPath(
+        rawPath ? rawPath
+                : CTFontCreatePathForGlyph(fCTFont.get(), cgGlyph, &xform));
 
     if (!cgPath) {
         return {};

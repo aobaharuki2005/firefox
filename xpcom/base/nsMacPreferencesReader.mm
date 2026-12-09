@@ -42,7 +42,7 @@ static void EvaluateArray(JSONWriter* aWriter, NSArray* aArray) {
 static void EvaluateDict(JSONWriter* aWriter,
                          NSDictionary<NSString*, id>* aDict) {
   for (NSString* key in aDict) {
-    id value = aDict[key];
+    id value = [aDict objectForKey:key];
     if ([value isKindOfClass:[NSString class]]) {
       aWriter->StringProperty(MakeStringSpan([key UTF8String]),
                               MakeStringSpan([value UTF8String]));
@@ -83,7 +83,7 @@ static NSDictionary<NSString*, id>* DeviceManagedPreferences() {
       stringWithFormat:@"/Library/Managed Preferences/%@.plist", bundleID];
   NSDictionary<NSFileAttributeKey, id>* attributes =
       [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil];
-  if (![attributes[NSFileOwnerAccountID] isEqual:@0] ||
+  if (![[attributes objectForKey:NSFileOwnerAccountID] isEqual:@0] ||
       ([attributes filePosixPermissions] & (S_IWGRP | S_IWOTH))) {
     return @{};
   }
@@ -114,7 +114,7 @@ static NSDictionary<NSString*, id>* UserPreferences(
   NSDictionary<NSString*, id>* all =
       [[NSUserDefaults standardUserDefaults] dictionaryRepresentation];
   for (NSString* key in all) {
-    if (aDeviceManaged[key] ||
+    if ([aDeviceManaged objectForKey:key] ||
         !CFPreferencesAppValueIsForced((CFStringRef)key,
                                        kCFPreferencesCurrentApplication)) {
       continue;
@@ -123,7 +123,7 @@ static NSDictionary<NSString*, id>* UserPreferences(
         CFPreferencesCopyAppValue((CFStringRef)key,
                                   kCFPreferencesCurrentApplication));
     if (value) {
-      user[key] = (id)value.get();
+      [user setObject:(id)value.get() forKey:key];
     }
   }
   return user;
@@ -133,7 +133,7 @@ static void WriteSource(JSONWriter* aWriter, const char* aName,
                         NSDictionary<NSString*, id>* aDict) {
   NSString* enabledKey = (NSString*)CFSTR(ENTERPRISE_POLICIES_ENABLED_KEY);
   NSMutableDictionary<NSString*, id>* dict = [[aDict mutableCopy] autorelease];
-  id enabled = dict[enabledKey];
+  id enabled = [dict objectForKey:enabledKey];
   [dict removeObjectForKey:enabledKey];
 
   aWriter->StartObjectProperty(MakeStringSpan(aName));
