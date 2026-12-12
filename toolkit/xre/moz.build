@@ -93,7 +93,7 @@ elif CONFIG["MOZ_WIDGET_TOOLKIT"] == "cocoa":
         "ASWebAuthSessionHandler.mm",
     ]
     OS_LIBS += [
-        "-framework AuthenticationServices",
+        "-weak_framework AuthenticationServices",
     ]
 
     SOURCE_HEADERS += [
