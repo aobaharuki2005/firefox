@@ -7,7 +7,9 @@
 #include "nsMacSharingService.h"
 
 #include "mozilla/MacStringHelpers.h"
+#include "nsCocoaFeatures.h"
 #include "nsCocoaUtils.h"
+#include "SDKDeclarations.h"
 
 #include "MOZShareURLPasteboardItem.h"
 #include "Units.h"
@@ -26,6 +28,12 @@ using namespace mozilla;
 @interface NSImage (MozTintColor)
 - (NSImage*)imageWithTintColor:(NSColor*)aColor;
 @end
+
+#if !defined(MAC_OS_X_VERSION_10_10) || \
+    MAC_OS_X_VERSION_MIN_REQUIRED < MAC_OS_X_VERSION_10_10
+NSString* const NSUserActivityTypeBrowsingWeb =
+    @"NSUserActivityTypeBrowsingWeb";
+#endif  // MAC_OS_X_VERSION_10_10
 
 NS_IMPL_ISUPPORTS(nsMacSharingService, nsIMacSharingService)
 
@@ -246,7 +254,7 @@ static nsresult ResolveAnchorViewRect(mozilla::dom::Element* aAnchor,
 // from the activity rather than the pasteboard. Returns nil for multi-URL
 // shares.
 static NSUserActivity* MakeSingleUrlActivity(NSURL* aURL, NSString* aTitle) {
-  if (!aURL) {
+  if (!aURL || !nsCocoaFeatures::OnYosemiteOrLater()) {
     return nil;
   }
   NSUserActivity* activity = [[[NSUserActivity alloc]
@@ -292,6 +300,9 @@ nsMacSharingService::ShareUrlWithPicker(
   NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
   if (!aAnchor || aUrls.IsEmpty()) {
     return NS_ERROR_INVALID_ARG;
+  }
+  if (!nsCocoaFeatures::OnMountainLionOrLater()) {
+    return NS_ERROR_NOT_AVAILABLE;
   }
 
   bool isSingle = aUrls.Length() == 1;
