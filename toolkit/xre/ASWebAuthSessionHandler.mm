@@ -18,6 +18,7 @@
 #include "mozilla/RefPtr.h"
 #include "mozilla/Services.h"
 #include "nsCOMPtr.h"
+#include "nsCocoaFeatures.h"
 #include "nsHashKeys.h"
 #include "nsIObserver.h"
 #include "nsIObserverService.h"
@@ -32,7 +33,7 @@ static mozilla::LazyLogModule gASWebAuthLog("ASWebAuthSession");
 // Queue begin requests, keyed by uuid, until ASWebAuthSessionService signals
 // it's ready.
 static bool sServiceReady = false;
-constinit static nsInterfaceHashtable<nsStringHashKey,
+MOZ_RUNINIT static nsInterfaceHashtable<nsStringHashKey,
                                       nsIASWebAuthSessionRequest>
     sPendingBeginRequests;
 
@@ -315,9 +316,11 @@ static ASWebAuthSessionHandler* sHandler = nil;
 static bool sObserversRegistered = false;
 
 void RegisterASWebAuthSessionHandler() {
-  sHandler = [[ASWebAuthSessionHandler alloc] init];
-  ASWebAuthenticationSessionWebBrowserSessionManager.sharedManager
-      .sessionHandler = sHandler;
+  if (@available(macOS 10.15, *)) {
+    sHandler = [[ASWebAuthSessionHandler alloc] init];
+    ASWebAuthenticationSessionWebBrowserSessionManager.sharedManager
+        .sessionHandler = sHandler;
+  }
 }
 
 static NSString* const kBrokerRefreshedKey = @"ASWebAuthSessionBrokerRefreshed";
@@ -396,6 +399,9 @@ void RegisterASWebAuthSessionObservers() {
 }
 
 bool WasLaunchedByAuthenticationServices() {
+  if (!nsCocoaFeatures::OnCatalinaOrLater()) {
+    return false;
+  }
   bool wasLaunched = ASWebAuthenticationSessionWebBrowserSessionManager
                          .sharedManager.wasLaunchedByAuthenticationServices;
   MOZ_LOG(gASWebAuthLog, mozilla::LogLevel::Info,
