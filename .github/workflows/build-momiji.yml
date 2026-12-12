@@ -38,9 +38,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Align pyyaml with the version pinned in third_party/python/requirements.txt
-        run: python3 -m pip install "pyyaml==6.0.3"
-
       - name: Bootstrap build deps
         id: bootstrap-build-deps
         run: |
