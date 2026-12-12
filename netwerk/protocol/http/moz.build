@@ -201,7 +201,7 @@ if CONFIG["TARGET_OS"] == "OSX":
         "MicrosoftEntraSSOUtils.mm",
     ]
     OS_LIBS += [
-        "-framework AuthenticationServices",
+        "-weak_framework AuthenticationServices",
     ]
 
 # These files cannot be built in unified mode because of OS X headers.

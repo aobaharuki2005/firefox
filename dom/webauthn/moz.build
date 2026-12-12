@@ -81,7 +81,7 @@ if CONFIG["TARGET_OS"] == "OSX":
         "MacOSWebAuthnService.mm",
     ]
     OS_LIBS += [
-        "-framework AuthenticationServices",
+        "-weak_framework AuthenticationServices",
     ]
 
 if CONFIG["OS_ARCH"] == "WINNT":
