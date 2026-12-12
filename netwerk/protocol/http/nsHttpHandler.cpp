@@ -103,6 +103,7 @@
 
 #if defined(XP_MACOSX)
 #  include <CoreServices/CoreServices.h>
+#  include "nsCocoaFeatures.h"
 #endif
 
 #if defined(XP_MACOSX) || defined(XP_IOS)
