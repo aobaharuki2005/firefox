@@ -393,7 +393,15 @@ var dataProviders = {
 
   processes: async function processes(done) {
     let remoteTypes = {};
-    const processInfo = await ChromeUtils.requestProcInfo();
+    let processInfo;
+    try {
+      processInfo = await ChromeUtils.requestProcInfo();
+    } catch (e) {
+      // requestProcInfo can reject on legacy macOS; without this, done() is
+      // never called and the about:support snapshot never resolves.
+      console.error("Unable to collect process information", e);
+      processInfo = { children: [] };
+    }
     for (let i = 0; i < processInfo.children.length; i++) {
       let remoteType;
       try {
