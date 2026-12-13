@@ -1898,10 +1898,10 @@ struct RemoteCryptokiState {
   nsTArray<CryptokiObject> mCryptokiObjects;
 };
 
-constinit static StaticDataMutex<Maybe<RemoteCryptokiState>>
+MOZ_RUNINIT static StaticDataMutex<Maybe<RemoteCryptokiState>>
     sRemoteClientCertificatesState("sRemoteClientCertificatesState");
 
-constinit static StaticDataMutex<Maybe<RemoteCryptokiState>>
+MOZ_RUNINIT static StaticDataMutex<Maybe<RemoteCryptokiState>>
     sRemoteCACertificatesState("sRemoteCACertificatesState");
 
 auto LockRemoteCryptokiState(SearchingFor searchingFor) {

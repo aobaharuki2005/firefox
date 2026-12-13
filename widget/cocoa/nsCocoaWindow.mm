@@ -6633,8 +6633,10 @@ void nsCocoaWindow::CocoaWindowDidEnterFullscreen(bool aFullscreen) {
   EndOurNativeTransition();
   mHasStartedNativeFullscreen = false;
   // AppKit can finish the transition before removing its occluding overlay.
-  mIsWaitingForFullscreenVisibility =
-      !([mWindow occlusionState] & NSWindowOcclusionStateVisible);
+  if (@available(macOS 10.9, *)) {
+    mIsWaitingForFullscreenVisibility =
+        !([mWindow occlusionState] & NSWindowOcclusionStateVisible);
+  }
   DispatchOcclusionEvent();
 
   bool restoreKeyToPlayer = false;

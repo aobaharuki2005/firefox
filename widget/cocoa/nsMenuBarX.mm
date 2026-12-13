@@ -68,6 +68,18 @@ BOOL gSomeMenuBarPainted = NO;
 // switch is necessary.
 static BOOL gMenuItemsExecuteCommands = YES;
 
+// NSMenuItem.identifier only exists on 10.12 and later.
+static const char kMenuItemIdentifierKey = 0;
+
+static NSString* MenuItemIdentifier(NSMenuItem* aItem) {
+  return objc_getAssociatedObject(aItem, &kMenuItemIdentifierKey);
+}
+
+static void SetMenuItemIdentifier(NSMenuItem* aItem, NSString* aIdentifier) {
+  objc_setAssociatedObject(aItem, &kMenuItemIdentifierKey, aIdentifier,
+                           OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+
 // defined in nsCocoaWindow.mm.
 extern BOOL sTouchBarIsInitialized;
 
@@ -702,11 +714,11 @@ void nsMenuBarX::CopyAppMenuUserKeyEquivalentsToKeyElements() {
     return;
   }
   for (NSMenuItem* item in sApplicationMenu.itemArray) {
-    if (!item.identifier) {
+    if (!MenuItemIdentifier(item)) {
       continue;
     }
     nsAutoString nodeID;
-    nsCocoaUtils::GetStringForNSString(item.identifier, nodeID);
+    nsCocoaUtils::GetStringForNSString(MenuItemIdentifier(item), nodeID);
     RefPtr<dom::Element> menuItemElement = document->GetElementById(nodeID);
     nsMenuGroupOwnerX::CopyUserKeyEquivalentToKeyElement(item, menuItemElement);
   }
@@ -719,7 +731,7 @@ void nsMenuBarX::CopyUserKeyEquivalentOfItemToKeyElements(NSMenuItem* aItem) {
   NS_OBJC_BEGIN_TRY_ABORT_BLOCK;
 
   if (aItem.menu == sApplicationMenu) {
-    if (!aItem.identifier) {
+    if (!MenuItemIdentifier(aItem)) {
       return;
     }
     for (NSWindow* window in NSApp.windows) {
@@ -766,11 +778,11 @@ NSMenuItem* nsMenuBarX::ApplicationMenuItemForKeyElement(
     return nil;
   }
   for (NSMenuItem* item in sApplicationMenu.itemArray) {
-    if (!item.identifier) {
+    if (!MenuItemIdentifier(item)) {
       continue;
     }
     nsAutoString nodeID;
-    nsCocoaUtils::GetStringForNSString(item.identifier, nodeID);
+    nsCocoaUtils::GetStringForNSString(MenuItemIdentifier(item), nodeID);
     dom::Element* menuItemElement = document->GetElementById(nodeID);
     if (menuItemElement &&
         menuItemElement->AttrValueIs(kNameSpaceID_None, nsGkAtoms::key,
@@ -967,7 +979,7 @@ NSMenuItem* nsMenuBarX::CreateNativeAppMenuItem(nsMenuX* aMenu,
   newMenuItem.representedObject = mMenuGroupOwner->GetRepresentedObject();
   // Lets each menu bar find the item's XUL node in its own document, see
   // ApplicationMenuItemForKeyElement.
-  newMenuItem.identifier = nsCocoaUtils::ToNSString(aNodeID);
+  SetMenuItemIdentifier(newMenuItem, nsCocoaUtils::ToNSString(aNodeID));
 
   // While "regular" menuitems can load images via CSS, we don't want to load
   // all the relevant CSS in the hidden window, so we only support the image
@@ -1453,7 +1465,8 @@ static NSMenuItem* UserAssignedItemMatchingEvent(NSMenu* aMenu,
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
 
   NSMenu* menu = aNotification.object;
-  NSNumber* index = aNotification.userInfo[@"NSMenuItemIndex"];
+  NSNumber* index =
+      [aNotification.userInfo objectForKey:@"NSMenuItemIndex"];
   if (![menu isKindOfClass:[NSMenu class]] || !index ||
       index.integerValue < 0 || index.integerValue >= menu.numberOfItems) {
     return;
