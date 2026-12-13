@@ -61,8 +61,11 @@ void SetupMacCommandLine(int& argc, char**& argv, bool forRestart) {
     NSString* updaterPath = [[path stringByDeletingLastPathComponent]
         stringByAppendingPathComponent:
             @"updater.app/Contents/MacOS/org.mozilla.updater"];
-    AddToCommandLine(updaterPath.UTF8String);
-    AddToCommandLine("--openAppBundle");
+    // Builds configured with --disable-updater do not ship the updater.
+    if ([[NSFileManager defaultManager] fileExistsAtPath:updaterPath]) {
+      AddToCommandLine(updaterPath.UTF8String);
+      AddToCommandLine("--openAppBundle");
+    }
   }
 
   // We adjust the path to point to the .app bundle, rather than the executable
