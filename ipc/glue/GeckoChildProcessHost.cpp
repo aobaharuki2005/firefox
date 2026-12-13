@@ -24,7 +24,6 @@
 #  include <servers/bootstrap.h>
 #  include "mozilla/EnumeratedArray.h"
 #  include "nsILocalFileMac.h"
-#  include "nsMacUtilsImpl.h"
 #endif
 
 #include "GeckoProfiler.h"
