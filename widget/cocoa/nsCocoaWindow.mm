@@ -8556,20 +8556,17 @@ static NSMutableSet* gSwizzledFrameViewClasses = nil;
   NSUInteger keep = aStyleMask & NSWindowStyleMaskNonactivatingPanel;
   return [super _validateStyleMask:(aStyleMask & ~keep)] | keep;
 }
-- (void)sendEvent:(NSEvent*)anEvent {
-  if (IsLionSmartMagnifyEvent(anEvent)) {
-    [[self mainChildView] smartMagnifyWithEvent:anEvent];
-    return;
-  }
-
-  [super sendEvent:anEvent];
-}
 
 // The Picture-in-Picture player is non-activating so that it can float over
 // another application's fullscreen Space (bug 1688932). A click into it should
 // still activate the application like a click into any other window, so that
 // the menu bar and window management follow it.
 - (void)sendEvent:(NSEvent*)anEvent {
+  if (IsLionSmartMagnifyEvent(anEvent)) {
+    [[self mainChildView] smartMagnifyWithEvent:anEvent];
+    return;
+  }
+
   if (anEvent.type == NSEventTypeLeftMouseDown &&
       (self.styleMask & NSWindowStyleMaskNonactivatingPanel) &&
       NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier !=
