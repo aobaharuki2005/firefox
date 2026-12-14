@@ -11,6 +11,8 @@
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  clearTimeout: "resource://gre/modules/Timer.sys.mjs",
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
   Downloads: "resource://gre/modules/Downloads.sys.mjs",
 });
 
@@ -92,11 +94,17 @@ export var GMPLegacyHost = {
 };
 
 async function fetchText(url, timeout) {
-  let res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
-  if (!res.ok) {
-    throw new Error(url + " returned " + res.status);
+  let controller = new AbortController();
+  let timer = lazy.setTimeout(() => controller.abort(), timeout);
+  try {
+    let res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(url + " returned " + res.status);
+    }
+    return await res.text();
+  } finally {
+    lazy.clearTimeout(timer);
   }
-  return res.text();
 }
 
 async function fetchJSON(url, timeout) {
