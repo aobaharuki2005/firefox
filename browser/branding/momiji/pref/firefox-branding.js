@@ -27,6 +27,24 @@ pref("app.update.checkInstallTime.days", 2);
 // button. default=immediately
 pref("app.update.badgeWaitTime", 0);
 
+// Software variable-font instancing (before 10.13) and outline drawing
+// (before 10.10). Without the first, variable web fonts are rejected or
+// flattened, e.g. icon fonts declared with tech(variations).
+pref("gfx.font_rendering.legacy_macos.variations", true);
+pref("gfx.font_rendering.legacy_macos.outlines", true);
+
 // Number of usages of the web console.
 // If this is less than 5, then pasting code into the web console is disabled
 pref("devtools.selfxss.count", 5);
+
+
+/* MOMIJI TWEAKS */
+// Disable preboarding experience by default on Momiji
+pref("browser.preonboarding.enabled", false);
+
+// Disable data collection permissions.
+pref("extensions.dataCollectionPermissions.enabled", false);
+
+// Enable installation of unsigned extensions by default
+pref("extensions.langpacks.signatures.required", false);
+pref("xpinstall.signatures.required", false);

@@ -398,6 +398,8 @@ var dataProviders = {
     try {
       processInfo = await ChromeUtils.requestProcInfo();
     } catch (e) {
+      // requestProcInfo can reject on legacy macOS; without this, done() is
+      // never called and the about:support snapshot never resolves.
       console.error("Unable to collect process information", e);
       processInfo = { children: [] };
     }

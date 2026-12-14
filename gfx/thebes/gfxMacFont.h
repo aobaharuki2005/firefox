@@ -79,6 +79,7 @@ class gfxMacFont final : public gfxFont {
   mozilla::UniquePtr<gfxFontShaper> mCoreTextShaper;
 
   bool mVariationFont;  // true if font has OpenType variations
+  nsTArray<gfxFontVariation> mLegacyVariations;
 };
 
 #endif /* GFX_MACFONT_H */

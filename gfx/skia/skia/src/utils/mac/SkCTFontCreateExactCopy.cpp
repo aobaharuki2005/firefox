@@ -102,8 +102,12 @@ SkUniqueCFRef<CTFontRef> SkCTFontCreateExactCopy(CTFontRef baseFont, CGFloat tex
     // If we have a system font we need to use the CGFont APIs to avoid having the
     // underlying font change for us when using CTFontCreateCopyWithAttributes.
     CFDictionaryRef variations = nullptr;
+    // Before Sierra, CTFontCreateCopyWithAttributes can replace a font created
+    // from in-memory data with a system fallback font, so keep such fonts
+    // backed by their CGFont.
     if (nsCocoaFeatures::OnSierraExactly() ||
-            (IsInstalledFont(baseFont) && nsCocoaFeatures::OnHighSierraOrLater())) {
+            (IsInstalledFont(baseFont) && nsCocoaFeatures::OnHighSierraOrLater()) ||
+            (!nsCocoaFeatures::OnSierraOrLater() && !IsInstalledFont(baseFont))) {
         baseCGFont.reset(CTFontCopyGraphicsFont(baseFont, nullptr));
 
         // The last parameter (CTFontDescriptorRef attributes) *must* be nullptr.
@@ -141,7 +145,9 @@ SkUniqueCFRef<CTFontRef> SkCTFontCreateExactCopy(CTFontRef baseFont, CGFloat tex
         //    ctfont_create_exact_copy in SkFontHost_mac.cpp
 
         // Not UniqueCFRef<> because CGFontCopyVariations can return null!
-        variations = CGFontCopyVariations(baseCGFont.get());
+        if (nsCocoaFeatures::OnSierraOrLater()) {
+            variations = CGFontCopyVariations(baseCGFont.get());
+        }
         if (variations) {
             CFDictionarySetValue(attr.get(), kCTFontVariationAttribute, variations);
         }
