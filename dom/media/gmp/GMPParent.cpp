@@ -48,6 +48,7 @@
 #endif  // defined(MOZ_WIDGET_ANDROID)
 #if defined(XP_MACOSX)
 #  include "base/process_util.h"
+#  include "LegacyWidevine.h"
 #  include "nsMacUtilsImpl.h"
 #endif  // defined(XP_MACOSX)
 
@@ -386,6 +387,16 @@ nsresult GMPParent::LoadProcess() {
 #endif
   GMP_PARENT_LOG_DEBUG("{}: for {}", __FUNCTION__,
                        NS_ConvertUTF16toUTF8(path).get());
+
+#if defined(XP_MACOSX)
+  if (mName.EqualsLiteral("widevinecdm") && IsLegacyMacOS()) {
+    nsAutoCString cdmPath;
+    cdmPath.Assign(NS_ConvertUTF16toUTF8(path));
+    cdmPath.AppendLiteral("/libwidevinecdm.dylib");
+    EnsureLegacyWidevineHostFiles(
+        LegacyWidevineHostDir(std::string(cdmPath.get())));
+  }
+#endif
 
   if (!mProcess) {
     mProcess = new GMPProcessParent(NS_ConvertUTF16toUTF8(path).get());

@@ -12,6 +12,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
   AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   AddonManagerPrivate: "resource://gre/modules/AddonManager.sys.mjs",
   GMPInstallManager: "resource://gre/modules/GMPInstallManager.sys.mjs",
+  GMPLegacyHost: "resource://gre/modules/GMPLegacyHost.sys.mjs",
   Log: "resource://gre/modules/Log.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
@@ -745,6 +746,13 @@ var GMPProvider = {
     this.ensureProperCDMInstallState();
 
     Services.prefs.addObserver(GMPPrefs.KEY_LOG_BASE, configureLogging);
+
+    if (lazy.GMPLegacyHost.isLegacyMacOS()) {
+      lazy.setTimeout(
+        () => lazy.GMPLegacyHost.ensureHostFiles(this._log),
+        30000
+      );
+    }
 
     for (let plugin of this._plugins.values()) {
       let wrapper = plugin.wrapper;

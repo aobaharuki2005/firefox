@@ -127,6 +127,14 @@ jobs:
           make syslib
 
           cp lib/libMacportsLegacySystem.B.dylib /tmp/Momiji-Rolling.app/Contents/MacOS
+
+          # Build libwvgap.dylib, which lets the Widevine CDM load on macOS 10.9-10.14
+          clang -arch x86_64 -mmacosx-version-min=10.7 -Os -dynamiclib \
+            -install_name @loader_path/libwvgap.dylib \
+            -compatibility_version 1.0.0 -current_version 1.0.0 \
+            -Wl,-reexport-lSystem \
+            -o /tmp/Momiji-Rolling.app/Contents/MacOS/libwvgap.dylib \
+            "$GITHUB_WORKSPACE/dom/media/gmp/legacy-widevine/libwvgap.c"
           pushd /tmp
 
           zip -qr "Momiji-Rolling-${VERSION}_macOS10.12-10.14.zip" Momiji-Rolling.app
