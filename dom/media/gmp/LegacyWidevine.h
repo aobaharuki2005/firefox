@@ -36,11 +36,19 @@ bool IsLegacyMacOS();
 // of the CDM: <profile>/gmp-widevinecdm-host.
 std::string LegacyWidevineHostDir(const std::string& aCdmPath);
 
-// If a downloaded Firefox archive (firefox.complete.mar) is waiting in the host
-// directory, extracts the files the CDM verifies as its host, keeping their
-// bundle-relative layout, and deletes the archive. Returns whether the host
-// files are ready. Safe to call from several processes at once.
-bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir);
+// Extracts the files the CDM verifies as its host, keeping their
+// bundle-relative layout, from a Firefox archive (firefox.complete.mar).
+// The archive shipped in the application bundle (aBundledArchive, may be
+// empty) is extracted when the host files are missing or older, and is kept.
+// Otherwise a downloaded archive waiting in the host directory is extracted
+// and deleted. Returns whether the host files are ready. Safe to call from
+// several processes at once.
+bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir,
+                                   const std::string& aBundledArchive);
+
+// The path of the archive shipped in the application bundle, or an empty
+// string if it cannot be determined.
+std::string LegacyWidevineBundledArchive();
 
 // Appends the host files in the order the CDM expects after the CDM itself:
 // the media plugin helper, firefox and XUL, each with its signature.

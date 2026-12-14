@@ -18,6 +18,9 @@
 #include "GMPLog.h"
 #include "WidevineMachOPatch.h"
 #include "WidevineMarExtract.h"
+#include "nsDirectoryServiceDefs.h"
+#include "nsDirectoryServiceUtils.h"
+#include "nsIFile.h"
 
 namespace mozilla::gmp {
 
@@ -133,6 +136,15 @@ bool IsCurrent(const std::string& aDest, const std::string& aSource,
          dest.st_mtimespec.tv_sec >= source.st_mtimespec.tv_sec;
 }
 
+// True if the host files were extracted from aArchive or a newer one.
+bool ExtractedFrom(const std::string& aHostDir, const std::string& aArchive) {
+  struct stat marker, archive;
+  return HostFilesPresent(aHostDir) &&
+         stat((aHostDir + "/" + kReadyName).c_str(), &marker) == 0 &&
+         stat(aArchive.c_str(), &archive) == 0 &&
+         marker.st_mtimespec.tv_sec >= archive.st_mtimespec.tv_sec;
+}
+
 }  // namespace
 
 bool IsLegacyMacOS() {
@@ -153,19 +165,44 @@ std::string LegacyWidevineHostDir(const std::string& aCdmPath) {
   return path + "/" + kHostDirName;
 }
 
-bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir) {
+std::string LegacyWidevineBundledArchive() {
+  // Contents/MacOS of the running application.
+  nsCOMPtr<nsIFile> file;
+  nsAutoCString path;
+  if (NS_FAILED(NS_GetSpecialDirectory(NS_XPCOM_CURRENT_PROCESS_DIR,
+                                       getter_AddRefs(file))) ||
+      NS_FAILED(file->AppendNative(nsDependentCString(kArchiveName))) ||
+      NS_FAILED(file->GetNativePath(path))) {
+    return std::string();
+  }
+  return std::string(path.get(), path.Length());
+}
+
+bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir,
+                                   const std::string& aBundledArchive) {
   std::string archive = aHostDir + "/" + kArchiveName;
-  if (!FileExists(archive)) {
+  bool downloaded = FileExists(archive);
+  bool bundled = !aBundledArchive.empty() && FileExists(aBundledArchive);
+  if (!downloaded && !bundled) {
     return HostFilesPresent(aHostDir);
   }
+  if (!downloaded && ExtractedFrom(aHostDir, aBundledArchive)) {
+    return true;
+  }
 
+  mkdir(aHostDir.c_str(), 0755);
   int lock = open((aHostDir + "/" + kLockName).c_str(), O_RDWR | O_CREAT, 0600);
   if (lock < 0) {
     return false;
   }
   bool ready = false;
   if (flock(lock, LOCK_EX) == 0) {
-    if (!FileExists(archive)) {
+    downloaded = FileExists(archive);
+    // A downloaded archive is consumed. The one shipped in the application
+    // bundle is only read, and is extracted again when it is newer than the
+    // marker.
+    const std::string& source = downloaded ? archive : aBundledArchive;
+    if (!downloaded && ExtractedFrom(aHostDir, aBundledArchive)) {
       ready = HostFilesPresent(aHostDir);
     } else {
       // Another process may be about to read the old files; the marker keeps
@@ -177,7 +214,7 @@ bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir) {
         wanted.push_back({file.mSignature, file.mSignature, kMaxSignatureSize});
       }
       std::string error;
-      if (ExtractMarMembers(archive, aHostDir, wanted, error)) {
+      if (ExtractMarMembers(source, aHostDir, wanted, error)) {
         int marker = open((aHostDir + "/" + kReadyName).c_str(),
                           O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (marker >= 0) {
@@ -185,10 +222,12 @@ bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir) {
           ready = HostFilesPresent(aHostDir);
         }
       } else {
-        GMP_LOG_ERROR("{} cannot extract {}: {}", __func__, archive.c_str(),
+        GMP_LOG_ERROR("{} cannot extract {}: {}", __func__, source.c_str(),
                       error.c_str());
       }
-      unlink(archive.c_str());
+      if (downloaded) {
+        unlink(archive.c_str());
+      }
     }
     flock(lock, LOCK_UN);
   }
@@ -203,9 +242,9 @@ bool GetLegacyWidevineHostFiles(
     return false;
   }
   for (const HostFileLayout& file : kHostFiles) {
-    aPairs.AppendElement(std::make_pair(
-        nsCString((aHostDir + "/" + file.mImage).c_str()),
-        nsCString((aHostDir + "/" + file.mSignature).c_str())));
+    aPairs.AppendElement(
+        std::make_pair(nsCString((aHostDir + "/" + file.mImage).c_str()),
+                       nsCString((aHostDir + "/" + file.mSignature).c_str())));
   }
   return true;
 }

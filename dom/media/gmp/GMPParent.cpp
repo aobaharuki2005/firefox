@@ -47,8 +47,8 @@
 #  include "mozilla/java/GeckoProcessTypeWrappers.h"
 #endif  // defined(MOZ_WIDGET_ANDROID)
 #if defined(XP_MACOSX)
-#  include "base/process_util.h"
 #  include "LegacyWidevine.h"
+#  include "base/process_util.h"
 #  include "nsMacUtilsImpl.h"
 #endif  // defined(XP_MACOSX)
 
@@ -394,7 +394,8 @@ nsresult GMPParent::LoadProcess() {
     cdmPath.Assign(NS_ConvertUTF16toUTF8(path));
     cdmPath.AppendLiteral("/libwidevinecdm.dylib");
     EnsureLegacyWidevineHostFiles(
-        LegacyWidevineHostDir(std::string(cdmPath.get())));
+        LegacyWidevineHostDir(std::string(cdmPath.get())),
+        LegacyWidevineBundledArchive());
   }
 #endif
 

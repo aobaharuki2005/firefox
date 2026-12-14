@@ -6,7 +6,8 @@
  * On macOS 10.9-10.14 the Widevine CDM verifies the host (VMP) against files
  * signed by Mozilla. Momiji's own binaries are not signed that way, so the
  * latest official Firefox release archive is downloaded and unpacked by the
- * GMP code (LegacyWidevine.cpp) into <profile>/gmp-widevinecdm-host.
+ * GMP code (LegacyWidevine.cpp) into <profile>/gmp-widevinecdm-host. Release
+ * builds ship that archive in Contents/MacOS, and then nothing is downloaded.
  */
 
 const lazy = {};
@@ -39,6 +40,13 @@ export var GMPLegacyHost = {
       !this.isLegacyMacOS() ||
       !Services.prefs.getBoolPref(PREF_ENABLED, true)
     ) {
+      return;
+    }
+    let bundled = PathUtils.join(
+      Services.dirsvc.get("CurProcD", Ci.nsIFile).path,
+      ARCHIVE_NAME
+    );
+    if (await IOUtils.exists(bundled)) {
       return;
     }
     let dir = PathUtils.join(PathUtils.profileDir, "gmp-widevinecdm-host");
