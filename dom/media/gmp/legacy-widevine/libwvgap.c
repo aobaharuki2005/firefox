@@ -4,8 +4,9 @@
 
 /* libwvgap.dylib: re-exports libSystem and defines the libSystem symbols the
  * Widevine CDM imports that macOS 10.7-10.14 lacks, and re-exports libobjc and
- * Foundation for 10.7, whose libobjc has no NSObject. LegacyWidevine.cpp points
- * the CDM's libSystem load command at this library. Built by CI with
+ * Foundation for 10.7, whose libobjc has no NSObject and whose Foundation has
+ * no object subscripting. LegacyWidevine.cpp points the CDM's libSystem load
+ * command at this library. Built by CI with
  *   clang -arch x86_64 -mmacosx-version-min=10.7 -dynamiclib \
  *     -install_name @loader_path/libwvgap.dylib \
  *     -compatibility_version 1.0.0 -current_version 1.0.0 \
@@ -23,6 +24,8 @@
 #include <mach/mach_time.h>
 #include <mach-o/loader.h>
 #include <mach-o/swap.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -176,20 +179,23 @@ static void *host_base;
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-static void *system_function(const char *image, const char *symbol) {
+/* Looks the symbol up in the libSystem sub-libraries, which hold it in
+ * different places across versions: 10.7 has proc_pidpath in libsystem_c. */
+static void *system_function(const char *symbol) {
+  static const char prefix[] = "/usr/lib/system/";
   for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
     const char *name = _dyld_get_image_name(i);
-    if (!name || strcmp(name, image)) continue;
+    if (!name || strncmp(name, prefix, sizeof(prefix) - 1)) continue;
     NSSymbol found = NSLookupSymbolInImage(_dyld_get_image_header(i), symbol, NSLOOKUPSYMBOLINIMAGE_OPTION_RETURN_ON_ERROR);
-    return found ? NSAddressOfSymbol(found) : NULL;
+    if (found) return NSAddressOfSymbol(found);
   }
   return NULL;
 }
 #pragma clang diagnostic pop
 
 static void resolve_system_functions(void) {
-  system_dladdr = (int (*)(const void *, Dl_info *))system_function("/usr/lib/system/libdyld.dylib", "_dladdr");
-  system_proc_pidpath = (int (*)(int, void *, uint32_t))system_function("/usr/lib/system/libsystem_kernel.dylib", "_proc_pidpath");
+  system_dladdr = (int (*)(const void *, Dl_info *))system_function("_dladdr");
+  system_proc_pidpath = (int (*)(int, void *, uint32_t))system_function("_proc_pidpath");
 }
 
 /* original: path of the unmodified CDM. helper: path of the signed host
@@ -238,4 +244,44 @@ EXPORT int proc_pidpath(int pid, void *buffer, uint32_t size) {
   }
   memcpy(buffer, host_path, length + 1);
   return (int)length;
+}
+
+/* Object subscripting, which the CDM uses and which Foundation only has since
+ * 10.8. Added the way libarclite adds it for binaries built for 10.7. */
+
+static id wv_object_for_keyed_subscript(id self, SEL cmd, id key) {
+  (void)cmd;
+  return ((id (*)(id, SEL, id))objc_msgSend)(self, sel_registerName("objectForKey:"), key);
+}
+
+static void wv_set_object_for_keyed_subscript(id self, SEL cmd, id object, id key) {
+  (void)cmd;
+  ((void (*)(id, SEL, id, id))objc_msgSend)(self, sel_registerName("setObject:forKey:"), object, key);
+}
+
+static id wv_object_at_indexed_subscript(id self, SEL cmd, unsigned long index) {
+  (void)cmd;
+  return ((id (*)(id, SEL, unsigned long))objc_msgSend)(self, sel_registerName("objectAtIndex:"), index);
+}
+
+static void wv_set_object_at_indexed_subscript(id self, SEL cmd, id object, unsigned long index) {
+  (void)cmd;
+  unsigned long count = ((unsigned long (*)(id, SEL))objc_msgSend)(self, sel_registerName("count"));
+  if (index == count)
+    ((void (*)(id, SEL, id))objc_msgSend)(self, sel_registerName("addObject:"), object);
+  else
+    ((void (*)(id, SEL, unsigned long, id))objc_msgSend)(self, sel_registerName("replaceObjectAtIndex:withObject:"), index, object);
+}
+
+static void add_method(const char *class_name, const char *selector, IMP imp, const char *types) {
+  Class cls = objc_getClass(class_name);
+  SEL sel = sel_registerName(selector);
+  if (cls && !class_respondsToSelector(cls, sel)) class_addMethod(cls, sel, imp, types);
+}
+
+__attribute__((constructor)) static void add_subscripting(void) {
+  add_method("NSDictionary", "objectForKeyedSubscript:", (IMP)wv_object_for_keyed_subscript, "@@:@");
+  add_method("NSMutableDictionary", "setObject:forKeyedSubscript:", (IMP)wv_set_object_for_keyed_subscript, "v@:@@");
+  add_method("NSArray", "objectAtIndexedSubscript:", (IMP)wv_object_at_indexed_subscript, "@@:Q");
+  add_method("NSMutableArray", "setObject:atIndexedSubscript:", (IMP)wv_set_object_at_indexed_subscript, "v@:@Q");
 }

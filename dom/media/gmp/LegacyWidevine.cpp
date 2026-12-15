@@ -177,8 +177,7 @@ std::string LegacyWidevineBundledArchive() {
   // Contents/MacOS of the running application.
   nsCOMPtr<nsIFile> file;
   nsAutoCString path;
-  if (NS_FAILED(NS_GetSpecialDirectory(NS_XPCOM_CURRENT_PROCESS_DIR,
-                                       getter_AddRefs(file))) ||
+  if (NS_FAILED(NS_GetSpecialDirectory(NS_GRE_BIN_DIR, getter_AddRefs(file))) ||
       NS_FAILED(file->AppendNative(nsDependentCString(kArchiveName))) ||
       NS_FAILED(file->GetNativePath(path))) {
     return std::string();

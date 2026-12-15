@@ -43,7 +43,7 @@ export var GMPLegacyHost = {
       return;
     }
     let bundled = PathUtils.join(
-      Services.dirsvc.get("CurProcD", Ci.nsIFile).path,
+      Services.dirsvc.get("GreBinD", Ci.nsIFile).path,
       ARCHIVE_NAME
     );
     if (await IOUtils.exists(bundled)) {
