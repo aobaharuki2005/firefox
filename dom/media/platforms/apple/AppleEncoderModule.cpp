@@ -10,6 +10,8 @@
 
 using mozilla::media::EncodeSupport;
 using mozilla::media::EncodeSupportSet;
+#include "AppleCMLinker.h"
+#include "AppleCVLinker.h"
 #include "AppleVTLinker.h"
 
 namespace mozilla {
@@ -46,8 +48,12 @@ EncodeSupportSet AppleEncoderModule::Supports(
 
 already_AddRefed<MediaDataEncoder> AppleEncoderModule::CreateVideoEncoder(
     const EncoderConfig& aConfig, const RefPtr<TaskQueue>& aTaskQueue) const {
-  if (!AppleVTLinker::Link()) {
-    NS_WARNING("Failed to link VideoToolbox framework for encoder");
+  // The encoder calls CoreMedia/CoreVideo through the linker pointers, which
+  // are only set by AppleDecoderModule::Init() in processes that decode.
+  static const bool sLinked = AppleVTLinker::Link() && AppleCMLinker::Link() &&
+                              AppleCVLinker::Link();
+  if (!sLinked) {
+    NS_WARNING("Failed to link Apple media frameworks for encoder");
     return nullptr;
   }
   RefPtr<MediaDataEncoder> encoder(new AppleVTEncoder(aConfig, aTaskQueue));
