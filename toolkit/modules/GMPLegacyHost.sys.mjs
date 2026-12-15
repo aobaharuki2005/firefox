@@ -3,7 +3,7 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /*
- * On macOS 10.9-10.14 the Widevine CDM verifies the host (VMP) against files
+ * On macOS 10.7-10.14 the Widevine CDM verifies the host (VMP) against files
  * signed by Mozilla. Momiji's own binaries are not signed that way, so the
  * latest official Firefox release archive is downloaded and unpacked by the
  * GMP code (LegacyWidevine.cpp) into <profile>/gmp-widevinecdm-host. Release
@@ -32,7 +32,7 @@ export var GMPLegacyHost = {
       return false;
     }
     let darwin = parseInt(Services.sysinfo.getProperty("version"), 10);
-    return darwin >= 13 && darwin <= 18;
+    return darwin >= 11 && darwin <= 18;
   },
 
   async ensureHostFiles(log) {
@@ -60,9 +60,8 @@ export var GMPLegacyHost = {
         return;
       }
 
-      let version = (
-        await fetchJSON(VERSIONS_URL, FETCH_TIMEOUT_MS)
-      ).LATEST_FIREFOX_VERSION;
+      let version = (await fetchJSON(VERSIONS_URL, FETCH_TIMEOUT_MS))
+        .LATEST_FIREFOX_VERSION;
       if (!/^\d+(\.\d+){1,2}$/.test(version)) {
         throw new Error("unexpected version " + version);
       }

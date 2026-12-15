@@ -30,9 +30,17 @@ constexpr char kShimName[] = "libwvgap.dylib";
 constexpr char kPatchedName[] = "libwidevinecdm.legacy.dylib";
 constexpr char kShimLoadPath[] = "@loader_path/libwvgap.dylib";
 
-// Darwin 13 is OS X 10.9 and Darwin 18 is macOS 10.14.
-constexpr int kFirstLegacyDarwin = 13;
+// Darwin 11 is OS X 10.7 and Darwin 18 is macOS 10.14.
+constexpr int kFirstLegacyDarwin = 11;
 constexpr int kLastLegacyDarwin = 18;
+// Up to and including OS X 10.7, libobjc does not export NSObject.
+constexpr int kLastNoObjcNSObjectDarwin = 11;
+// Up to and including OS X 10.7, CoreGraphics lives inside ApplicationServices.
+constexpr char kCoreGraphics[] =
+    "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics";
+constexpr char kApplicationServices[] =
+    "/System/Library/Frameworks/ApplicationServices.framework/"
+    "ApplicationServices";
 // Up to and including OS X 10.11 (Darwin 15), the ObjC runtime only reads
 // __objc_imageinfo from __DATA.
 constexpr int kLastRenameDataConstDarwin = 15;
@@ -296,6 +304,8 @@ bool PrepareLegacyWidevineCdm(const nsACString& aCdmPath,
     WidevinePatchOptions options;
     options.mShimPath = kShimLoadPath;
     options.mRenameDataConst = darwin <= kLastRenameDataConstDarwin;
+    options.mRepointObjcToShim = darwin <= kLastNoObjcNSObjectDarwin;
+    options.mAlternatives.push_back({kCoreGraphics, kApplicationServices});
     options.mLibraryExists = [](const std::string& aPath) {
       return access(aPath.c_str(), F_OK) == 0;
     };

@@ -3,12 +3,14 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 /* libwvgap.dylib: re-exports libSystem and defines the libSystem symbols the
- * Widevine CDM imports that macOS 10.9-10.14 lacks. LegacyWidevine.cpp points
+ * Widevine CDM imports that macOS 10.7-10.14 lacks, and re-exports libobjc and
+ * Foundation for 10.7, whose libobjc has no NSObject. LegacyWidevine.cpp points
  * the CDM's libSystem load command at this library. Built by CI with
  *   clang -arch x86_64 -mmacosx-version-min=10.7 -dynamiclib \
  *     -install_name @loader_path/libwvgap.dylib \
  *     -compatibility_version 1.0.0 -current_version 1.0.0 \
- *     -Wl,-reexport-lSystem -o libwvgap.dylib libwvgap.c
+ *     -Wl,-reexport-lSystem -Wl,-reexport-lobjc \
+ *     -Wl,-reexport_framework,Foundation -o libwvgap.dylib libwvgap.c
  */
 
 #include <dlfcn.h>
@@ -48,6 +50,71 @@ extern void dispatch_release(void *);
 EXPORT void os_release(void *object) { dispatch_release(object); }
 
 EXPORT int pthread_set_qos_class_self_np(unsigned qos, int relative) { (void)qos; (void)relative; return 0; }
+
+#include <mach/mach.h>
+
+/* Present from 10.8 or 10.9 on. The system's own version is used when there
+ * is one. */
+static void *system_symbol(const char *name, void *self) {
+  void *found = dlsym(RTLD_DEFAULT, name);
+  return found == self ? NULL : found;
+}
+
+void wv_atomic_load(size_t size, void *src, void *dest, int order) __asm__("___atomic_load");
+EXPORT void wv_atomic_load(size_t size, void *src, void *dest, int order) {
+  static void (*real)(size_t, void *, void *, int);
+  static int resolved;
+  if (!resolved) {
+    real = system_symbol("__atomic_load", (void *)wv_atomic_load);
+    resolved = 1;
+  }
+  if (real) return real(size, src, dest, order);
+  __sync_synchronize();
+  memcpy(dest, src, size);
+  __sync_synchronize();
+}
+
+typedef struct {
+  uint32_t flags;
+  mach_port_msgcount_t qlimit;
+  uint64_t reserved[2];
+} wv_port_options;
+
+kern_return_t wv_mach_port_construct(ipc_space_t task, wv_port_options *options, uint64_t context, mach_port_name_t *name) __asm__("_mach_port_construct");
+EXPORT kern_return_t wv_mach_port_construct(ipc_space_t task, wv_port_options *options, uint64_t context, mach_port_name_t *name) {
+  static kern_return_t (*real)(ipc_space_t, wv_port_options *, uint64_t, mach_port_name_t *);
+  static int resolved;
+  if (!resolved) {
+    real = system_symbol("mach_port_construct", (void *)wv_mach_port_construct);
+    resolved = 1;
+  }
+  if (real) return real(task, options, context, name);
+  /* MPO_CONTEXT_AS_GUARD 0x1, MPO_QLIMIT 0x2, MPO_INSERT_SEND_RIGHT 0x10.
+   * The guard is approximated by the port's context. Other flags only tune
+   * scheduling and are ignored. */
+  kern_return_t kr = mach_port_allocate(task, MACH_PORT_RIGHT_RECEIVE, name);
+  if (kr != KERN_SUCCESS) return kr;
+  uint32_t flags = options ? options->flags : 0;
+  if (flags & 0x2) {
+    mach_port_limits_t limits;
+    limits.mpl_qlimit = options->qlimit;
+    mach_port_set_attributes(task, *name, MACH_PORT_LIMITS_INFO, (mach_port_info_t)&limits, MACH_PORT_LIMITS_INFO_COUNT);
+  }
+  if (flags & 0x10) mach_port_insert_right(task, *name, *name, MACH_MSG_TYPE_MAKE_SEND);
+  if (context) mach_port_set_context(task, *name, context);
+  return KERN_SUCCESS;
+}
+
+kern_return_t wv_mach_port_peek(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h) __asm__("_mach_port_peek");
+EXPORT kern_return_t wv_mach_port_peek(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g, uint64_t h) {
+  static kern_return_t (*real)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+  static int resolved;
+  if (!resolved) {
+    real = system_symbol("mach_port_peek", (void *)wv_mach_port_peek);
+    resolved = 1;
+  }
+  return real ? real(a, b, c, d, e, f, g, h) : KERN_NOT_SUPPORTED;
+}
 
 EXPORT int getentropy(void *buf, size_t len) {
   if (len > 256) return -1;

@@ -15,6 +15,7 @@ namespace mozilla::gmp {
 namespace {
 
 constexpr char kLibSystem[] = "/usr/lib/libSystem.B.dylib";
+constexpr char kLibObjc[] = "/usr/lib/libobjc.A.dylib";
 constexpr uint32_t kLcLoadWeakDylib = 0x80000018;
 constexpr uint32_t kLcReexportDylib = 0x8000001f;
 constexpr uint32_t kLcLazyLoadDylib = 0x20;
@@ -59,9 +60,8 @@ bool ReadDylibName(const std::vector<uint8_t>& aImage, const LoadCommand& aCmd,
   if (dc.dylib.name.offset < sizeof(dc) || dc.dylib.name.offset >= aCmd.mSize) {
     return false;
   }
-  const char* begin =
-      reinterpret_cast<const char*>(aImage.data()) + aCmd.mOffset +
-      dc.dylib.name.offset;
+  const char* begin = reinterpret_cast<const char*>(aImage.data()) +
+                      aCmd.mOffset + dc.dylib.name.offset;
   size_t room = aCmd.mSize - dc.dylib.name.offset;
   size_t len = strnlen(begin, room);
   if (len == room) {
@@ -72,6 +72,8 @@ bool ReadDylibName(const std::vector<uint8_t>& aImage, const LoadCommand& aCmd,
   return true;
 }
 
+// Also clears the required compatibility version, which the new library may
+// not meet.
 bool OverwriteName(std::vector<uint8_t>& aImage, const LoadCommand& aCmd,
                    size_t aNameOffset, const std::string& aNewName) {
   size_t room = aCmd.mOffset + aCmd.mSize - aNameOffset;
@@ -80,6 +82,11 @@ bool OverwriteName(std::vector<uint8_t>& aImage, const LoadCommand& aCmd,
   }
   memset(aImage.data() + aNameOffset, 0, room);
   memcpy(aImage.data() + aNameOffset, aNewName.data(), aNewName.size());
+  dylib_command dc;
+  if (ReadAt(aImage, aCmd.mOffset, dc)) {
+    dc.dylib.compatibility_version = 0;
+    WriteAt(aImage, aCmd.mOffset, dc);
+  }
   return true;
 }
 
@@ -207,6 +214,8 @@ bool PatchWidevineForLegacyMac(std::vector<uint8_t>& aImage,
   const LoadCommand* dyldInfo = nullptr;
   const LoadCommand* libSystem = nullptr;
   size_t libSystemNameOffset = 0;
+  const LoadCommand* libObjc = nullptr;
+  size_t libObjcNameOffset = 0;
   struct Absent {
     const LoadCommand* mCommand;
     size_t mNameOffset;
@@ -214,6 +223,7 @@ bool PatchWidevineForLegacyMac(std::vector<uint8_t>& aImage,
     std::string mName;
   };
   std::vector<Absent> absent;
+  std::vector<std::pair<Absent, std::string>> alternatives;
   uint64_t ordinal = 0;
 
   for (const LoadCommand& command : commands) {
@@ -244,9 +254,26 @@ bool PatchWidevineForLegacyMac(std::vector<uint8_t>& aImage,
       }
       libSystem = &command;
       libSystemNameOffset = nameOffset;
+    } else if (name == kLibObjc) {
+      libObjc = &command;
+      libObjcNameOffset = nameOffset;
     } else if (!name.empty() && name[0] != '@' && aOptions.mLibraryExists &&
                !aOptions.mLibraryExists(name)) {
-      absent.push_back({&command, nameOffset, ordinal, name});
+      Absent entry = {&command, nameOffset, ordinal, name};
+      const std::string* alternative = nullptr;
+      for (const auto& pair : aOptions.mAlternatives) {
+        if (pair.first == name && aOptions.mLibraryExists(pair.second) &&
+            pair.second.size() + 1 <=
+                command.mSize - (nameOffset - command.mOffset)) {
+          alternative = &pair.second;
+          break;
+        }
+      }
+      if (alternative) {
+        alternatives.push_back({entry, *alternative});
+      } else {
+        absent.push_back(entry);
+      }
     }
   }
 
@@ -272,7 +299,8 @@ bool PatchWidevineForLegacyMac(std::vector<uint8_t>& aImage,
   }
   for (const Absent& a : absent) {
     if (used.count(a.mOrdinal)) {
-      aError = "symbols are bound from a library absent on this host: " + a.mName;
+      aError =
+          "symbols are bound from a library absent on this host: " + a.mName;
       return false;
     }
   }
@@ -288,6 +316,17 @@ bool PatchWidevineForLegacyMac(std::vector<uint8_t>& aImage,
       return false;
     }
   }
+  for (const auto& [a, path] : alternatives) {
+    if (!OverwriteName(aImage, *a.mCommand, a.mNameOffset, path)) {
+      aError = "no room to repoint " + a.mName;
+      return false;
+    }
+  }
+  if (aOptions.mRepointObjcToShim && libObjc &&
+      !OverwriteName(aImage, *libObjc, libObjcNameOffset, aOptions.mShimPath)) {
+    aError = "shim path does not fit in the libobjc load command";
+    return false;
+  }
 
   if (aOptions.mRenameDataConst) {
     for (const LoadCommand& command : commands) {
@@ -295,7 +334,8 @@ bool PatchWidevineForLegacyMac(std::vector<uint8_t>& aImage,
       if (command.mCmd != LC_SEGMENT_64) {
         continue;
       }
-      if (command.mSize < sizeof(seg) || !ReadAt(aImage, command.mOffset, seg)) {
+      if (command.mSize < sizeof(seg) ||
+          !ReadAt(aImage, command.mOffset, seg)) {
         aError = "malformed segment command";
         return false;
       }
@@ -312,8 +352,8 @@ bool PatchWidevineForLegacyMac(std::vector<uint8_t>& aImage,
       seg.flags &= ~kSegReadOnly;
       WriteAt(aImage, command.mOffset, seg);
       for (uint32_t s = 0; s < seg.nsects; s++) {
-        size_t sectionOffset = command.mOffset + sizeof(seg) +
-                               size_t(s) * sizeof(section_64);
+        size_t sectionOffset =
+            command.mOffset + sizeof(seg) + size_t(s) * sizeof(section_64);
         section_64 sect;
         ReadAt(aImage, sectionOffset, sect);
         memset(sect.segname, 0, sizeof(sect.segname));

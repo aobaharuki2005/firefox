@@ -15,7 +15,7 @@
 namespace mozilla::gmp {
 
 /**
- * On macOS 10.9-10.14, the current Widevine CDM cannot be loaded as shipped.
+ * On macOS 10.7-10.14, the current Widevine CDM cannot be loaded as shipped.
  * Writes a copy next to it, patched by PatchWidevineForLegacyMac, together
  * with a copy of the gap library, and returns the copy's path in aLoadPath.
  * The original is never modified, since the CDM verifies its host against it.
@@ -29,7 +29,7 @@ bool PrepareLegacyWidevineCdm(const nsACString& aCdmPath,
                               const nsACString& aShimSourcePath,
                               nsACString& aLoadPath);
 
-// True on macOS 10.9-10.14, where the Widevine CDM needs the treatment above.
+// True on macOS 10.7-10.14, where the Widevine CDM needs the treatment above.
 bool IsLegacyMacOS();
 
 // The directory that holds Mozilla's signed host files, derived from the path

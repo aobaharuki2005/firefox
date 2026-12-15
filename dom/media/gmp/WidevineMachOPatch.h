@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mozilla::gmp {
@@ -21,13 +22,21 @@ struct WidevinePatchOptions {
   bool mRenameDataConst = false;
   // Reports whether a dependent library exists on this host.
   std::function<bool(const std::string&)> mLibraryExists;
+  // For a library that is absent on this host, another path to load it from,
+  // e.g. a framework that older systems nest inside an umbrella framework.
+  // Used when the path exists and fits in the load command.
+  std::vector<std::pair<std::string, std::string>> mAlternatives;
+  // Point the libobjc load command at the shim too. For hosts whose libobjc
+  // does not export NSObject: the shim re-exports it from Foundation.
+  bool mRepointObjcToShim = false;
 };
 
 // Rewrites a thin x86_64 dylib in place so that an old dyld accepts it:
 //  - the libSystem load command is pointed at the shim, which re-exports
 //    libSystem and defines the symbols the host's libSystem lacks;
-//  - libraries absent on the host are pointed at libSystem, so that library
-//    ordinals do not shift. Fails if the image binds a symbol from one;
+//  - libraries absent on the host are pointed at an alternative path when one
+//    is given and exists, else at libSystem, so that library ordinals do not
+//    shift. Fails if the image binds a symbol from one of the latter;
 //  - optionally renames __DATA_CONST to __DATA.
 // Only load commands and segment names are touched. Images with chained
 // fixups are rejected.
