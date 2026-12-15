@@ -47,6 +47,7 @@ jobs:
             gdown -O mozbuild-esr153.zip "1AXp6P7PXjEVS5PzwdykslPrS2hiOgwNf"
             ls -lh mozbuild-esr153.zip
             unzip -q mozbuild-esr153.zip
+            mv mozbuild .mozbuild
           fi
 
       - name: Saving mozbuild toolchain cache
