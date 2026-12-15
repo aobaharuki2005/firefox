@@ -56,6 +56,9 @@ pth:tools/moztreedocs
 pth:xpcom/ds/tools
 pth:xpcom/geckoprocesstypes_generator
 pth:xpcom/idl-parser
+# pyyaml is installed before glean-sdk so that glean-sdk's dependency on it
+# does not pull a newer release than the one pinned by third_party/python.
+vendored-fallback:pyyaml:third_party/python/pyyaml/lib/:faster native loading is disabled
 # glean-sdk may not be installable if a wheel isn't available
 # and it has to be built from source.
 pypi-optional:glean-sdk==67.3.2:telemetry will not be collected
@@ -66,7 +69,6 @@ pypi-optional:orjson>=3.10:json operations will be slower in various tools
 pypi-optional:psutil>=5.4.2:telemetry will be missing some data
 pypi-optional:rtoml>=0.11.0:toml operations will be slower in various tools
 pypi-optional:zstandard>=0.11.1,<=0.25.0:zstd archives will not be possible to extract
-vendored-fallback:pyyaml:third_party/python/pyyaml/lib/:faster native loading is disabled
 vendored:third_party/python/ansicon
 vendored:third_party/python/appdirs
 vendored:third_party/python/async_timeout
