@@ -96,8 +96,9 @@ jobs:
 
       - name: Polyfill and Repackage
         run: |
+          export DMG_VERSION=$(cat browser/config/version.txt)
           export VERSION=$(cat browser/config/version_display.txt)
-          hdiutil attach -noverify obj-ff-dbg/dist/momiji-$VERSION.en-US.mac.dmg
+          hdiutil attach -noverify obj-ff-dbg/dist/momiji-${DMG_VERSION}.en-US.mac.dmg
           cp -R /Volumes/Momiji-Stable/Momiji-Stable.app /tmp
           
           # Build latest libMacportsLegacySystem.B.dylib
