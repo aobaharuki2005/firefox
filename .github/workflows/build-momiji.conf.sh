@@ -28,7 +28,7 @@ export NODEJS="$HOME/.mozbuild/node/bin/node"
 ac_add_options --with-branding=browser/branding/momiji
 
 # ========== RUST ==========    
-export RUST_BIN_PATH="$HOME/.rustup/toolchains/1.95.0-custom-aarch64/bin"
+export RUST_BIN_PATH="$HOME/.rustup/toolchains/1.95.0-custom-x86_64/bin"
 export RUSTC="$RUST_BIN_PATH/rustc"
 export CARGO="$RUST_BIN_PATH/cargo"
 export CBINDGEN="$HOME/.mozbuild/cbindgen/cbindgen"
@@ -57,7 +57,7 @@ export MOZ_REQUIRE_SIGNING=     # Disable extension signing check
 
 # ========= Production-specific optimizations (reference from Waterfox) ===========     
 ac_add_options --disable-debug
-ac_add_options --enable-optimize="-Os -w"
+ac_add_options --enable-optimize="-O2 -w"
 export RUSTC_OPT_LEVEL="s"
 
 

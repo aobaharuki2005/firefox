@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     name: build official Momiji
-    runs-on: macos-26     # arm64 runner
+    runs-on: macos-26-intel     # intel runner
     if: ${{ !contains(github.event.head_commit.message, 'DONTBUILD') }}
     steps:
       - name: Checkout
@@ -79,17 +79,17 @@ jobs:
         id: bootstrap-rust
         run: |
           export RUST_VERSION=1.95.0
-          if [ ! -d "$HOME/.rustup/toolchains/${RUST_VERSION}-custom-aarch64" ]; then
-            echo "Cached Rust ${RUST_VERSION}-custom-aarch64 not found. Starting bootstrap..."
-            aria2c -x4 https://github.com/aobaharuki2005/rust/releases/download/${RUST_VERSION}-custom/${RUST_VERSION}-custom-aarch64.zip
+          if [ ! -d "$HOME/.rustup/toolchains/${RUST_VERSION}-custom-x86_64" ]; then
+            echo "Cached Rust ${RUST_VERSION}-custom-x86_64 not found. Starting bootstrap..."
+            aria2c -x4 https://github.com/aobaharuki2005/rust/releases/download/${RUST_VERSION}-custom/${RUST_VERSION}-custom-x86_64.zip
             mkdir -p ~/.rustup/toolchains
-            unzip -q ${RUST_VERSION}-custom-aarch64.zip -d ~/.rustup/toolchains
-            echo "Bootstrap Rust ${RUST_VERSION}-custom-aarch64 finished."
+            unzip -q ${RUST_VERSION}-custom-x86_64.zip -d ~/.rustup/toolchains
+            echo "Bootstrap Rust ${RUST_VERSION}-custom-x86_64 finished."
           fi
         
           # Change default Rust toolchain
-          rustup default ${RUST_VERSION}-custom-aarch64
-          rustup override set ${RUST_VERSION}-custom-aarch64
+          rustup default ${RUST_VERSION}-custom-x86_64
+          rustup override set ${RUST_VERSION}-custom-x86_64
 
           # Verify Rust installation
           cargo --version
@@ -103,7 +103,7 @@ jobs:
 
       - name: Saving buildcache
         id: save-sccache-buildcache
-        if: always()
+        if: steps.restore-sccache-buildcache.outputs.cache-hit == ''
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (27/6/2026)
         with:
           path: ~/Library/Caches/Mozilla.sccache
@@ -111,7 +111,7 @@ jobs:
 
       - name: Polyfill and Repackage
         run: |
-          export VERSION=$(cat browser/config/version.txt)
+          export VERSION=$(cat browser/config/version_display.txt)
           hdiutil attach -noverify obj-ff-dbg/dist/momiji-$VERSION.en-US.mac.dmg
           cp -R /Volumes/Momiji-Rolling/Momiji-Rolling.app /tmp
           
@@ -121,8 +121,8 @@ jobs:
 
           CC="clang --target=x86_64-apple-macos10.7" \
           CXX="clang++ --target=x86_64-apple-macos10.7" \
-          CFLAGS="-Os -D_MACPORTS_LEGACY_ALLOW_INSECURE_CCRANDOM=1" \
-          CXXFLAGS="-Os -D_MACPORTS_LEGACY_ALLOW_INSECURE_CCRANDOM=1" \
+          CFLAGS="-O2 -D_MACPORTS_LEGACY_ALLOW_INSECURE_CCRANDOM=1" \
+          CXXFLAGS="-O2 -D_MACPORTS_LEGACY_ALLOW_INSECURE_CCRANDOM=1" \
           LDFLAGS="--target=x86_64-apple-macos10.7" \
           make syslib
 
