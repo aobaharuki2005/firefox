@@ -41,7 +41,9 @@ static void InitializeHooks();
 #endif
 
 ChromiumCDMAdapter::ChromiumCDMAdapter(
-    nsTArray<std::pair<nsCString, nsCString>>&& aHostPathPairs) {
+    nsTArray<std::pair<nsCString, nsCString>>&& aHostPathPairs,
+    bool aLegacyWidevineHost)
+    : mLegacyWidevineHost(aLegacyWidevineHost) {
 #ifdef XP_WIN
   InitializeHooks();
 #endif
@@ -68,7 +70,7 @@ void* ChromiumCdmHostCompat(int aHostInterfaceVersion, void* aUserData) {
   return aUserData;
 }
 
-#ifdef MOZILLA_OFFICIAL
+#if defined(MOZILLA_OFFICIAL) || defined(XP_MACOSX)
 static cdm::HostFile TakeToCDMHostFile(HostFileData& aHostFileData) {
   return cdm::HostFile(aHostFileData.mBinary.Path().get(),
                        aHostFileData.mBinary.TakePlatformFile(),
@@ -84,12 +86,37 @@ GMPErr ChromiumCDMAdapter::GMPInit(const GMPPlatformAPI* aPlatformAPI) {
     return GMPGenericErr;
   }
 
-#ifdef MOZILLA_OFFICIAL
+#if defined(MOZILLA_OFFICIAL) || defined(XP_MACOSX)
+  bool shouldVerify = mLegacyWidevineHost;
+#  ifdef MOZILLA_OFFICIAL
+  shouldVerify = true;
+#  endif
+#  ifdef XP_MACOSX
+  if (mLegacyWidevineHost) {
+    // The CDM asks dladdr and proc_pidpath who and where its host is. Answer
+    // with the signed files it is about to verify. The first host file is the
+    // unmodified CDM, the second the signed media plugin helper.
+    using SetHostPathsFn = int (*)(const char*, const char*, const void*,
+                                   const void*);
+    auto setHostPaths = reinterpret_cast<SetHostPathsFn>(
+        PR_FindFunctionSymbol(mLib, "WidevineSetHostPaths"));
+    const void* cdmAddress = reinterpret_cast<const void*>(
+        PR_FindFunctionSymbol(mLib, MOZ_STRINGIFY(INITIALIZE_CDM_MODULE)));
+    if (mHostFiles.Length() < 2 || !setHostPaths || !cdmAddress ||
+        !setHostPaths(mHostFiles[0].mBinary.Path().get(),
+                      mHostFiles[1].mBinary.Path().get(), cdmAddress,
+                      reinterpret_cast<const void*>(&ChromiumCdmHost))) {
+      GMP_LOG_ERROR("{} cannot scope the CDM host paths, not verifying",
+                    __func__);
+      shouldVerify = false;
+    }
+  }
+#  endif
   // Note: we must call the VerifyCdmHost_0 function if it's present before
   // we call the initialize function.
   auto verify = reinterpret_cast<decltype(::VerifyCdmHost_0)*>(
       PR_FindFunctionSymbol(mLib, MOZ_STRINGIFY(VerifyCdmHost_0)));
-  if (verify) {
+  if (verify && shouldVerify) {
     nsTArray<cdm::HostFile> files;
     for (HostFileData& hostFile : mHostFiles) {
       files.AppendElement(TakeToCDMHostFile(hostFile));

@@ -27,6 +27,9 @@
 #include "GMPVideoDecoderChild.h"
 #include "GMPVideoEncoderChild.h"
 #include "GMPVideoHost.h"
+#if defined(XP_MACOSX)
+#  include "LegacyWidevine.h"
+#endif
 #include "gmp-video-decode.h"
 #include "gmp-video-encode.h"
 #include "mozilla/BackgroundHangMonitor.h"
@@ -424,6 +427,28 @@ static bool GetSigPath(const int aRelativeLayers,
 }
 #endif
 
+#if defined(XP_MACOSX)
+static bool GetLegacyWidevineShimPath(nsACString& aOutPath) {
+  const std::string currentProcessBinary =
+      WideToUTF8(CommandLine::ForCurrentProcess()->program());
+  nsString binaryPath;
+  CopyUTF8toUTF16(nsDependentCString(currentProcessBinary.c_str()),
+                  binaryPath);
+  nsCOMPtr<nsIFile> binary;
+  if (NS_FAILED(NS_NewLocalFile(binaryPath, getter_AddRefs(binary)))) {
+    return false;
+  }
+  nsCOMPtr<nsIFile> shim =
+      AppendFile(CloneFile(GetFirefoxAppPath(binary)), u"libwvgap.dylib"_ns);
+  nsAutoString shimPath;
+  if (!shim || NS_FAILED(shim->GetPath(shimPath))) {
+    return false;
+  }
+  CopyUTF16toUTF8(shimPath, aOutPath);
+  return true;
+}
+#endif
+
 static bool AppendHostPath(nsCOMPtr<nsIFile>& aFile,
                            nsTArray<std::pair<nsCString, nsCString>>& aPaths) {
   nsString str;
@@ -540,15 +565,41 @@ mozilla::ipc::IPCResult GMPChild::RecvStartPlugin(const nsString& aAdapter) {
   }
 #endif
 
+  nsAutoCString loadPath(libPath);
+#if defined(XP_MACOSX)
+  if (aAdapter.EqualsLiteral("chromium")) {
+    nsAutoCString pluginName;
+    nsAutoCString shimPath;
+    if (GetPluginName(pluginName) &&
+        pluginName.EqualsLiteral("gmp-widevinecdm") &&
+        (!GetLegacyWidevineShimPath(shimPath) ||
+         !PrepareLegacyWidevineCdm(libPath, shimPath, loadPath))) {
+      loadPath.Assign(libPath);
+    }
+  }
+#endif
+
   GMPAdapter* adapter = nullptr;
   if (aAdapter.EqualsLiteral("chromium")) {
-    auto&& paths = MakeCDMHostVerificationPaths(libPath);
+    bool legacyHost = false;
+    nsTArray<std::pair<nsCString, nsCString>> paths;
+#if defined(XP_MACOSX)
+    if (!loadPath.Equals(libPath)) {
+      paths.AppendElement(
+          std::make_pair(nsCString(libPath), libPath + ".sig"_ns));
+      legacyHost = GetLegacyWidevineHostFiles(
+          LegacyWidevineHostDir(std::string(libPath.get())), paths);
+    }
+#endif
+    if (!legacyHost) {
+      paths = MakeCDMHostVerificationPaths(libPath);
+    }
     GMP_CHILD_LOG_DEBUG("{} CDM host paths={}", __func__,
                         ToCString(paths).get());
-    adapter = new ChromiumCDMAdapter(std::move(paths));
+    adapter = new ChromiumCDMAdapter(std::move(paths), legacyHost);
   }
 
-  if (!mGMPLoader->Load(libPath.get(), libPath.Length(), platformAPI,
+  if (!mGMPLoader->Load(loadPath.get(), loadPath.Length(), platformAPI,
                         adapter)) {
 #ifdef XP_WIN
 

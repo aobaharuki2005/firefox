@@ -113,6 +113,31 @@ jobs:
           make syslib
 
           cp lib/libMacportsLegacySystem.B.dylib /tmp/Momiji-Stable.app/Contents/MacOS
+
+          # Build libwvgap.dylib, which lets the Widevine CDM load on macOS 10.7-10.14
+          clang -arch x86_64 -mmacosx-version-min=10.7 -O2 -dynamiclib \
+            -install_name @loader_path/libwvgap.dylib \
+            -compatibility_version 1.0.0 -current_version 1.0.0 \
+            -Wl,-reexport-lSystem -Wl,-reexport-lobjc \
+            -Wl,-reexport_framework,Foundation \
+            -o /tmp/Momiji-Stable.app/Contents/MacOS/libwvgap.dylib \
+            "$GITHUB_WORKSPACE/dom/media/gmp/legacy-widevine/libwvgap.c"
+
+          # Bundle the latest official Firefox complete MAR, whose Mozilla-signed
+          # files the Widevine CDM verifies as its host, so that users do not
+          # have to download it
+          FX_VERSION=$(curl -fsSL --retry 5 https://product-details.mozilla.org/1.0/firefox_versions.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["LATEST_FIREFOX_VERSION"])')
+          [[ "$FX_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "unexpected Firefox version: $FX_VERSION"; exit 1; }
+          MAR_BASE="https://archive.mozilla.org/pub/firefox/releases/$FX_VERSION"
+          MAR_PATH="update/mac/en-US/firefox-$FX_VERSION.complete.mar"
+          curl -fsSL --retry 5 -o /tmp/firefox.complete.mar "$MAR_BASE/$MAR_PATH"
+          EXPECTED=$(curl -fsSL --retry 5 "$MAR_BASE/SHA512SUMS" | awk -v f="$MAR_PATH" '$2 == f { print $1 }')
+          ACTUAL=$(shasum -a 512 /tmp/firefox.complete.mar | awk '{ print $1 }')
+          if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "Checksum mismatch for $MAR_PATH"
+            exit 1
+          fi
+          cp /tmp/firefox.complete.mar /tmp/Momiji-Stable.app/Contents/MacOS/firefox.complete.mar
           pushd /tmp
 
           zip -qr "Momiji-Stable-${VERSION}_macOS10.12-10.14.zip" Momiji-Stable.app

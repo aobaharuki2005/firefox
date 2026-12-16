@@ -258,6 +258,7 @@ if "Android" != CONFIG["OS_TARGET"]:
         "ClipboardContextMenu.sys.mjs",
         "GMPExtractor.worker.js",
         "GMPInstallManager.sys.mjs",
+        "GMPLegacyHost.sys.mjs",
         "GMPUtils.sys.mjs",
         "LightweightThemeConsumer.sys.mjs",
     ]

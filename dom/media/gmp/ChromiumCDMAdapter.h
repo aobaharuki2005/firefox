@@ -53,8 +53,11 @@ struct HostFileData {
 
 class ChromiumCDMAdapter : public gmp::GMPAdapter {
  public:
+  // With aLegacyWidevineHost, aHostPathPairs are Mozilla's signed files and
+  // the CDM is verified against them, with the paths scoped by libwvgap.
   explicit ChromiumCDMAdapter(
-      nsTArray<std::pair<nsCString, nsCString>>&& aHostPathPairs);
+      nsTArray<std::pair<nsCString, nsCString>>&& aHostPathPairs,
+      bool aLegacyWidevineHost = false);
 
   void SetAdaptee(PRLibrary* aLib) override;
 
@@ -73,6 +76,7 @@ class ChromiumCDMAdapter : public gmp::GMPAdapter {
 
   PRLibrary* mLib = nullptr;
   nsTArray<HostFileData> mHostFiles;
+  bool mLegacyWidevineHost = false;
 };
 
 }  // namespace mozilla
