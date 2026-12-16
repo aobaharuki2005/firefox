@@ -9,6 +9,7 @@
 #include "AppleCVLinker.h"
 #include "MainThreadUtils.h"
 #include "PlatformDecoderModule.h"
+#include "mozilla/StaticMutex.h"
 #include "nsDebug.h"
 
 #define LOG(...) MOZ_LOG(sPDMLog, mozilla::LogLevel::Debug, (__VA_ARGS__))
@@ -34,13 +35,13 @@ AppleCVLinker::sLinkStatus = LinkStatus_INIT;
 void* AppleCVLinker::sLink = nullptr;
 nsrefcnt AppleCVLinker::sRefCount = 0;
 
+static StaticMutex sCVLinkMutex MOZ_UNANNOTATED;
+
 /* static */ bool
 AppleCVLinker::Link()
 {
   // Bump our reference count every time we're called.
-  // Add a lock or change the thread assertion if
-  // you need to call this off the main thread.
-  MOZ_ASSERT(NS_IsMainThread());
+  StaticMutexAutoLock lock(sCVLinkMutex);
   ++sRefCount;
 
   if (sLinkStatus) {
@@ -93,7 +94,7 @@ fail:
 /* static */ void
 AppleCVLinker::Unlink()
 {
-  MOZ_ASSERT(NS_IsMainThread());
+  sCVLinkMutex.AssertCurrentThreadOwns();
   MOZ_ASSERT(sRefCount > 0, "Unbalanced Unlink()");
   --sRefCount;
   if (sLink && sRefCount < 1) {

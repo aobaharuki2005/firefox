@@ -9,6 +9,7 @@
 #include "AppleVTLinker.h"
 #include "PlatformDecoderModule.h"
 #include "mozilla/ArrayUtils.h"
+#include "mozilla/StaticMutex.h"
 #include "nsDebug.h"
 
 #define LOG(...) MOZ_LOG(sPDMLog, mozilla::LogLevel::Debug, (__VA_ARGS__))
@@ -19,6 +20,9 @@ AppleVTLinker::LinkStatus
 AppleVTLinker::sLinkStatus = LinkStatus_INIT;
 
 void* AppleVTLinker::sLink = nullptr;
+
+static StaticMutex sVTLinkMutex MOZ_UNANNOTATED;
+
 CFStringRef AppleVTLinker::skPropEnableHWAccel_Decode = nullptr;
 CFStringRef AppleVTLinker::skPropUsingHWAccel_Decode = nullptr;
 CFStringRef AppleVTLinker::skPropUsingAsyncComp_Decode = nullptr;
@@ -52,6 +56,7 @@ CFStringRef AppleVTLinker::skPropCompTransferFunction = nullptr;
 /* static */ bool
 AppleVTLinker::Link()
 {
+  StaticMutexAutoLock lock(sVTLinkMutex);
   if (sLinkStatus) {
     return sLinkStatus == LinkStatus_SUCCEEDED;
   }
@@ -151,6 +156,7 @@ fail:
 /* static */ void
 AppleVTLinker::Unlink()
 {
+  sVTLinkMutex.AssertCurrentThreadOwns();
   if (sLink) {
     LOG("Unlinking VideoToolbox framework.");
 #define LINK_FUNC(func)                                                   \
