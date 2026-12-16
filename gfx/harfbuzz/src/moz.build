@@ -157,7 +157,6 @@ SOURCE_HEADERS += [
 	"hb-raster.h",
 	"hb-subset-depend.h",
 	"hb-subset-serialize.h",
-	"hb-subset.h",
 	"hb-uniscribe.h",
 	"hb-vector.h",
 	"hb-wasm-api.h",
