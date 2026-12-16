@@ -81,12 +81,14 @@ jobs:
       - name: Build and package
         run: | 
           export MOZCONFIG=$PWD/.github/workflows/build-momiji.conf.sh
-          python3 ./mach build
+          python3 ./mach build -j3
+          export S=180; echo "[NOTICE] Pausing for $S seconds ..."; sleep $S
           python3 ./mach package
 
       - name: Saving buildcache
         id: save-sccache-buildcache
-        if: steps.restore-sccache-buildcache.outputs.cache-hit == ''
+        # if: steps.restore-sccache-buildcache.outputs.cache-hit == ''
+        if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (27/6/2026)
         with:
           path: ~/Library/Caches/Mozilla.sccache
@@ -94,8 +96,9 @@ jobs:
 
       - name: Polyfill and Repackage
         run: |
+          export DMG_VERSION=$(cat browser/config/version.txt)
           export VERSION=$(cat browser/config/version_display.txt)
-          hdiutil attach -noverify obj-ff-dbg/dist/momiji-$VERSION.en-US.mac.dmg
+          hdiutil attach -noverify obj-ff-dbg/dist/momiji-${DMG_VERSION}.en-US.mac.dmg
           cp -R /Volumes/Momiji-Rolling/Momiji-Rolling.app /tmp
           
           # Build latest libMacportsLegacySystem.B.dylib
