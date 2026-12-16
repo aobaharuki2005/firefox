@@ -42,30 +42,13 @@ jobs:
         id: bootstrap-build-deps
         run: |
           if [ ! -d "$HOME/.mozbuild" ]; then
-            echo "Cached .mozbuild toolchain not found. Starting bootstrap..."
-            python3 ./mach bootstrap --application-choice=browser
-        
-            # Create temp folder to save necessary toolchains
-            mkdir -p ~/tmp_toolchains
-            
-            # Move necessary toolchains outside
-            [ -d "$HOME/.mozbuild/node" ] && mv "$HOME/.mozbuild/node" ~/tmp_toolchains/
-            [ -d "$HOME/.mozbuild/sccache" ] && mv "$HOME/.mozbuild/sccache" ~/tmp_toolchains/
-            [ -d "$HOME/.mozbuild/cbindgen" ] && mv "$HOME/.mozbuild/cbindgen" ~/tmp_toolchains/
-            [ -d "$HOME/.mozbuild/clang" ] && mv "$HOME/.mozbuild/clang" ~/tmp_toolchains/
-            [ -d "$HOME/.mozbuild/sysroot-wasm32-wasi" ] && mv "$HOME/.mozbuild/sysroot-wasm32-wasi" ~/tmp_toolchains/
-            
-            # Purge old .mozbuild
-            rm -rf "$HOME/.mozbuild"
-        
-            # Rename to (new) .mozbuild
-            mv ~/tmp_toolchains "$HOME/.mozbuild"
-            
-            echo "Bootstrap finished. Kept: nodejs, sccache, cbindgen, clang, sysroot-wasm32-wasi"
+            pip install --quiet gdown
+            pushd $HOME
+            gdown -O mozbuild-current.zip "19ATcp8r0S_dS0iegoBqCcqSlvTMYJb_q"
+            ls -lh mozbuild-current.zip
+            unzip -q mozbuild-current.zip
+            mv mozbuild .mozbuild
           fi
-
-          # Install nasm from Homebrew
-          brew install nasm
 
       - name: Saving mozbuild toolchain cache
         id: save-mozbuild-cache
