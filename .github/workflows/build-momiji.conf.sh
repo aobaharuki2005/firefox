@@ -1,6 +1,7 @@
 #!/bin/sh
 # ======== BUILD DESTINATION =============      
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-ff-dbg
+# mk_add_options MOZ_PARALLEL_BUILD=3
 
 # ======== TARGET APPLICATION ============      
 ac_add_options --enable-application=browser
@@ -58,7 +59,7 @@ export MOZ_REQUIRE_SIGNING=     # Disable extension signing check
 # ========= Production-specific optimizations (reference from Waterfox) ===========     
 ac_add_options --disable-debug
 ac_add_options --enable-optimize="-O2 -w"
-export RUSTC_OPT_LEVEL="s"
+export RUSTC_OPT_LEVEL="2"
 
 
 # ========= Testing-specific optimizations (reference from Waterfox) ===========
