@@ -81,7 +81,7 @@ jobs:
       - name: Build and package
         run: | 
           export MOZCONFIG=$PWD/.github/workflows/build-momiji.conf.sh
-          python3 ./mach build -j3
+          python3 ./mach build
           export S=180; echo "[NOTICE] Pausing for $S seconds ..."; sleep $S
           python3 ./mach package
 
