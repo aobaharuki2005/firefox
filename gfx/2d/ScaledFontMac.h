@@ -63,13 +63,8 @@ class ScaledFontMac : public ScaledFontBase {
 
   bool UseFontSmoothing() const { return mUseFontSmoothing; }
 
-  void SetLegacyVariations(const wr::FontVariation* aVariations, uint32_t aCount) {
-    if (aCount) {
-      mLegacyVariations.assign(aVariations, aVariations + aCount);
-    } else {
-      mLegacyVariations.clear();
-    }
-  }
+  void SetLegacyVariations(const wr::FontVariation* aVariations,
+                           uint32_t aCount);
 
   cairo_font_face_t* CreateCairoFontFace(
       cairo_font_options_t* aFontOptions) override;

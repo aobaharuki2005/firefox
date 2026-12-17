@@ -168,6 +168,15 @@ ScaledFontMac::ScaledFontMac(CTFontRef aFont,
   CFRetain(mCTFont);
 }
 
+void ScaledFontMac::SetLegacyVariations(const wr::FontVariation* aVariations,
+                                        uint32_t aCount) {
+  if (aCount) {
+    mLegacyVariations.assign(aVariations, aVariations + aCount);
+  } else {
+    mLegacyVariations.clear();
+  }
+}
+
 ScaledFontMac::~ScaledFontMac() {
   CFRelease(mCTFont);
   CGFontRelease(mFont);
