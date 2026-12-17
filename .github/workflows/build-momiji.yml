@@ -109,7 +109,7 @@ jobs:
           CXX="clang++ --target=x86_64-apple-macos10.7" \
           CFLAGS="-O2 -D_MACPORTS_LEGACY_ALLOW_INSECURE_CCRANDOM=1" \
           CXXFLAGS="-O2 -D_MACPORTS_LEGACY_ALLOW_INSECURE_CCRANDOM=1" \
-          LDFLAGS="--target=x86_64-apple-macos10.7" \
+          LDFLAGS="--target=x86_64-apple-macos10.7 -Wl,-alias,___mpls_insecure_CCRandomGenerateBytes,_CCRandomGenerateBytes" \
           make syslib
 
           cp lib/libMacportsLegacySystem.B.dylib /tmp/Momiji-Rolling.app/Contents/MacOS
