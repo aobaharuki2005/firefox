@@ -28,12 +28,19 @@ from mozboot.bootstrap import APPLICATIONS
     help="Only execute actions that leave the system configuration alone.",
 )
 @CommandArgument(
+    "--ignore-homebrew",
+    dest="ignore_homebrew",
+    action="store_true",
+    help="macOS only: do not check for or use Homebrew, and skip installing "
+    "packages through it.",
+)
+@CommandArgument(
     "--exclude",
     nargs="+",
     help="A list of bootstrappable elements not to bootstrap.",
 )
 def bootstrap(
-    command_context, application_choice=None, no_system_changes=False, exclude=[]
+    command_context, application_choice=None, no_system_changes=False, ignore_homebrew=False, exclude=[]
 ):
     """Bootstrap system and mach for optimal development experience."""
     from mozboot.bootstrap import Bootstrapper
@@ -42,6 +49,7 @@ def bootstrap(
         choice=application_choice,
         no_interactive=not command_context._mach_context.is_interactive,
         no_system_changes=no_system_changes,
+        ignore_homebrew=ignore_homebrew,
         exclude=exclude,
         mach_context=command_context._mach_context,
     )

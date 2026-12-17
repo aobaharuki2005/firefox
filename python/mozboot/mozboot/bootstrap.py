@@ -240,6 +240,7 @@ class Bootstrapper:
         no_interactive=False,
         hg_configure=False,
         no_system_changes=False,
+        ignore_homebrew=False,
         exclude=[],
         mach_context=None,
     ):
@@ -301,6 +302,7 @@ class Bootstrapper:
             else:
                 cls = OSXBootstrapper
             args["version"] = osx_version
+            args["ignore_homebrew"] = ignore_homebrew
 
         elif sys.platform.startswith("openbsd"):
             cls = OpenBSDBootstrapper
