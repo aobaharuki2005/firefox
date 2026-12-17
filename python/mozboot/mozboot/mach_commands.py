@@ -34,6 +34,13 @@ from mozboot.bootstrap import APPLICATIONS
     help="Do not install tools for agentic coding.",
 )
 @CommandArgument(
+    "--ignore-homebrew",
+    dest="ignore_homebrew",
+    action="store_true",
+    help="macOS only: do not check for or use Homebrew, and skip installing "
+    "packages through it.",
+)
+@CommandArgument(
     "--exclude",
     nargs="+",
     help="A list of bootstrappable elements not to bootstrap.",
@@ -43,6 +50,7 @@ def bootstrap(
     application_choice=None,
     no_system_changes=False,
     no_agentic_tools=False,
+    ignore_homebrew=False,
     exclude=[],
 ):
     """Bootstrap system and mach for optimal development experience."""
@@ -53,6 +61,7 @@ def bootstrap(
         no_interactive=not command_context._mach_context.is_interactive,
         no_system_changes=no_system_changes,
         no_agentic_tools=no_agentic_tools,
+        ignore_homebrew=ignore_homebrew,
         exclude=exclude,
         mach_context=command_context._mach_context,
     )

@@ -126,7 +126,7 @@ def ensure_command_line_tools():
 
 
 class OSXBootstrapperLight(OSXAndroidBootstrapper, BaseBootstrapper):
-    def __init__(self, version, **kwargs):
+    def __init__(self, version, ignore_homebrew=False, **kwargs):
         BaseBootstrapper.__init__(self, **kwargs)
 
     def install_system_packages(self):
@@ -142,9 +142,10 @@ class OSXBootstrapperLight(OSXAndroidBootstrapper, BaseBootstrapper):
 
 
 class OSXBootstrapper(OSXAndroidBootstrapper, BaseBootstrapper):
-    def __init__(self, version, **kwargs):
+    def __init__(self, version, ignore_homebrew=False, **kwargs):
         BaseBootstrapper.__init__(self, **kwargs)
 
+        self.ignore_homebrew = ignore_homebrew
         self.os_version = Version(version)
 
         if self.os_version < Version("10.6"):
@@ -154,6 +155,10 @@ class OSXBootstrapper(OSXAndroidBootstrapper, BaseBootstrapper):
 
     def install_system_packages(self):
         ensure_command_line_tools()
+
+        if self.ignore_homebrew:
+            print("Skipping Homebrew steps (--ignore-homebrew).")
+            return
 
         self.ensure_homebrew_installed()
         packages = ["git", "gnu-tar", "terminal-notifier", "watchman"]
@@ -227,6 +232,9 @@ class OSXBootstrapper(OSXAndroidBootstrapper, BaseBootstrapper):
         self._ensure_homebrew_packages(casks, is_for_cask=True)
 
     def ensure_homebrew_browser_packages(self):
+        if self.ignore_homebrew:
+            return
+
         # TODO: Figure out what not to install for artifact mode
         packages = ["yasm"]
         self._ensure_homebrew_packages(packages)
