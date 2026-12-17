@@ -44,7 +44,7 @@ jobs:
           if [ ! -d "$HOME/.mozbuild" ]; then
             pip install --quiet gdown
             pushd $HOME
-            gdown -O mozbuild-current.zip "19ATcp8r0S_dS0iegoBqCcqSlvTMYJb_q"
+            gdown -O mozbuild-current.zip "1lyOE48jEW-xq_2Y8XOoUeHwJDLN2VzDe"
             ls -lh mozbuild-current.zip
             unzip -q mozbuild-current.zip
             mv mozbuild .mozbuild
