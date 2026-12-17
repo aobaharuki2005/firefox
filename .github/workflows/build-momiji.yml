@@ -44,7 +44,7 @@ jobs:
           if [ ! -d "$HOME/.mozbuild" ]; then
             pip install --quiet gdown
             pushd $HOME
-            gdown -O mozbuild-esr153.zip "1AXp6P7PXjEVS5PzwdykslPrS2hiOgwNf"
+            gdown -O mozbuild-esr153.zip "1SKN6UTNWCImLEEn9lo7F40sr-0QD5eKH"
             ls -lh mozbuild-esr153.zip
             unzip -q mozbuild-esr153.zip
             mv mozbuild .mozbuild
