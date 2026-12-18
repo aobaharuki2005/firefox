@@ -85,6 +85,10 @@ jobs:
           export S=180; echo "[NOTICE] Pausing for $S seconds ..."; sleep $S
           python3 ./mach package
 
+      - name: Emergency stop in case build timeout
+        if: cancelled() || failure()
+        run : sudo killall rust; sudo killall clang; sudo killall make; sleep 60
+
       - name: Saving buildcache
         id: save-sccache-buildcache
         # if: steps.restore-sccache-buildcache.outputs.cache-hit == ''
