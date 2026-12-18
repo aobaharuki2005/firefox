@@ -42,12 +42,15 @@ jobs:
         id: bootstrap-build-deps
         run: |
           if [ ! -d "$HOME/.mozbuild" ]; then
+            ./mach bootstrap --exclude clang-dist clang-tools dump_syms fix-stacks glean indices minidump_stackwalk onnxruntime profiler-node-tools rustc-dist-toolchain --ignore-homebrew --application-choice=browser
             pip install --quiet gdown
-            pushd $HOME
-            gdown -O mozbuild-current.zip "1lyOE48jEW-xq_2Y8XOoUeHwJDLN2VzDe"
-            ls -lh mozbuild-current.zip
-            unzip -q mozbuild-current.zip
-            mv mozbuild .mozbuild
+            gdown -O lld-22-patched.zip "1zMvAPySQzqxc0sTZ_FHe2Hf70C2XPQEg" # For Firefox v161.0.2
+            unzip -q lld-22-patched.zip
+            mv ./lld $HOME/.mozbuild/clang/bin
+
+            # Check clang and lld version
+            ~/.mozbuild/clang/bin/clang --version
+            ~/.mozbuild/clang/bin/clang -isysroot $(xcrun --sdk macosx26.5 --show-sdk-path) -mmacosx-version-min=10.7 -fuse-ld=lld -Wl,--version
           fi
 
       - name: Saving mozbuild toolchain cache
