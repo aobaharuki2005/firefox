@@ -46,7 +46,7 @@ jobs:
             # Remove redundant tools
             pushd $HOME/.mozbuild; rm -rf MacOSX26.5.sdk clang-dist-toolchain.tar.xz clang-tools fix-stacks glean indices mach_func_cache machrc minidump-stackwalk onnxruntime-x86_64-apple-darwin profiler-node-tools rustc-dist-toolchain.tar.xz samply srcdirs toolchains; popd
             pip install --quiet gdown
-            gdown -O lld-21-patched.zip "1zMvAPySQzqxc0sTZ_FHe2Hf70C2XPQEg" # For Firefox v159
+            gdown -O lld-21-patched.zip "14L_lbv6BX-PKtmEu2mExhygDWaCie0kx" # For Firefox v153
             unzip -q lld-21-patched.zip
             mv ./lld $HOME/.mozbuild/clang/bin
 
