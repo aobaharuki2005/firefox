@@ -42,12 +42,17 @@ jobs:
         id: bootstrap-build-deps
         run: |
           if [ ! -d "$HOME/.mozbuild" ]; then
+            ./mach bootstrap --exclude clang-dist clang-tools dump_syms fix-stacks glean indices minidump-stackwalk onnxruntime profiler-node-tools rustc-dist-toolchain searchfox-cli socorro-cli stmo-cli treeherder-cli webspec-index profiler-cli samply profiler-node-tools clang-tidy clang-dist-toolchain --ignore-homebrew --application-choice=browser
+            # Remove redundant tools
+            pushd $HOME/.mozbuild; rm -rf MacOSX26.5.sdk clang-dist-toolchain.tar.xz clang-tools fix-stacks glean indices mach_func_cache machrc minidump-stackwalk onnxruntime-x86_64-apple-darwin profiler-node-tools rustc-dist-toolchain.tar.xz samply srcdirs toolchains; popd
             pip install --quiet gdown
-            pushd $HOME
-            gdown -O mozbuild-esr153.zip "1SKN6UTNWCImLEEn9lo7F40sr-0QD5eKH"
-            ls -lh mozbuild-esr153.zip
-            unzip -q mozbuild-esr153.zip
-            mv mozbuild .mozbuild
+            gdown -O lld-21-patched.zip "1zMvAPySQzqxc0sTZ_FHe2Hf70C2XPQEg" # For Firefox v159
+            unzip -q lld-21-patched.zip
+            mv ./lld $HOME/.mozbuild/clang/bin
+
+            # Check clang and lld version
+            ~/.mozbuild/clang/bin/clang --version
+            ~/.mozbuild/clang/bin/clang -isysroot $(xcrun --sdk macosx26.5 --show-sdk-path) -mmacosx-version-min=10.7 -fuse-ld=lld -Wl,--version
           fi
 
       - name: Saving mozbuild toolchain cache
