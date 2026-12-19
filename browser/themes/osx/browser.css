@@ -67,6 +67,11 @@
   -moz-default-appearance: -moz-mac-fullscreen-button;
 }
 
+/* Keep the native fullscreen button of OS X 10.7-10.9 from overlapping the tab search button */
+#alltabs-button {
+  margin-inline-end: 28px;
+}
+
 /** End titlebar **/
 
 :root[chromehidden~="toolbar"][chromehidden~="location"][chromehidden~="directories"] {

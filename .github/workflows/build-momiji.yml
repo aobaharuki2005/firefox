@@ -42,7 +42,9 @@ jobs:
         id: bootstrap-build-deps
         run: |
           if [ ! -d "$HOME/.mozbuild" ]; then
-            ./mach bootstrap --exclude clang-dist clang-tools dump_syms fix-stacks glean indices minidump_stackwalk onnxruntime profiler-node-tools rustc-dist-toolchain --ignore-homebrew --application-choice=browser
+            ./mach bootstrap --exclude clang-dist clang-tools dump_syms fix-stacks glean indices minidump-stackwalk onnxruntime profiler-node-tools rustc-dist-toolchain searchfox-cli socorro-cli stmo-cli treeherder-cli webspec-index profiler-cli samply profiler-node-tools clang-tidy clang-dist-toolchain --ignore-homebrew --application-choice=browser
+            # Remove redundant tools
+            pushd $HOME/.mozbuild; rm -rf MacOSX26.5.sdk clang-dist-toolchain.tar.xz clang-tools fix-stacks glean indices mach_func_cache machrc minidump-stackwalk onnxruntime-x86_64-apple-darwin profiler-node-tools rustc-dist-toolchain.tar.xz samply srcdirs toolchains; popd
             pip install --quiet gdown
             gdown -O lld-22-patched.zip "1zMvAPySQzqxc0sTZ_FHe2Hf70C2XPQEg" # For Firefox v161.0.2
             unzip -q lld-22-patched.zip
@@ -94,8 +96,8 @@ jobs:
 
       - name: Saving buildcache
         id: save-sccache-buildcache
-        # if: steps.restore-sccache-buildcache.outputs.cache-hit == ''
-        if: always()
+        if: steps.restore-sccache-buildcache.outputs.cache-hit == ''
+        # if: always()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 (27/6/2026)
         with:
           path: ~/Library/Caches/Mozilla.sccache
