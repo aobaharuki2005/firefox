@@ -89,6 +89,7 @@ jobs:
           python3 ./mach build
           export S=180; echo "[NOTICE] Pausing for $S seconds ..."; sleep $S
           python3 ./mach package
+          python3 ./mach buildsymbols
 
       - name: Saving buildcache
         id: save-sccache-buildcache
@@ -107,7 +108,7 @@ jobs:
           cp -R /Volumes/Momiji-Stable/Momiji-Stable.app /tmp
           
           # Build latest libMacportsLegacySystem.B.dylib
-          git clone --depth 1 --recursive --branch master https://github.com/macports/macports-legacy-support
+          git clone --depth 1 --recursive --branch v1.6.0 https://github.com/macports/macports-legacy-support
           pushd ./macports-legacy-support
 
           CC="clang --target=x86_64-apple-macos10.7" \
@@ -180,5 +181,14 @@ jobs:
         with:
           archive: false
           path: obj-ff-dbg/dist/momiji-*.mac.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload buildsymbols archive
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (11/4/2026)
+        with:
+          archive: false
+          path: obj-ff-dbg/dist/momiji-*.crashreporter-symbols.zip
           if-no-files-found: error
           retention-days: 7
