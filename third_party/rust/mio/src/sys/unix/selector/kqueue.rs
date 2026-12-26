@@ -212,10 +212,14 @@ impl Selector {
     }
     }
 
-    // For Darwin (macOS, iOS, etc.) we don't need any setup.
+    // For Darwin other than macOS (iOS, etc.) we don't need any setup.
+    //
+    // Old macOS kernels (seen on 10.7) ignore `NOTE_TRIGGER` in the call that
+    // adds the event, so there it must be registered before it is triggered.
     #[cfg(any(
         target_os = "dragonfly",
         target_os = "freebsd",
+        target_os = "macos",
         target_os = "netbsd",
         target_os = "openbsd",
     ))]
@@ -251,12 +255,12 @@ impl Selector {
         target_os = "watchos"
     ))]
     pub fn wake(&self, token: Token) -> io::Result<()> {
-        let mut kevent = kevent!(
-            0,
-            libc::EVFILT_USER,
-            libc::EV_ADD | libc::EV_ONESHOT,
-            token.0
-        );
+        // `EV_ONESHOT` would delete the event registered by `setup_waker`.
+        #[cfg(target_os = "macos")]
+        let flags = libc::EV_ADD;
+        #[cfg(not(target_os = "macos"))]
+        let flags = libc::EV_ADD | libc::EV_ONESHOT;
+        let mut kevent = kevent!(0, libc::EVFILT_USER, flags, token.0);
         kevent.fflags = libc::NOTE_TRIGGER;
 
         let kq = self.kq.as_raw_fd();
