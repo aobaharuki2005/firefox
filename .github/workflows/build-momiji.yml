@@ -111,7 +111,7 @@ jobs:
           cp -R /Volumes/Momiji-Rolling/Momiji-Rolling.app /tmp
           
           # Build latest libMacportsLegacySystem.B.dylib
-          git clone --depth 1 --recursive --branch master https://github.com/macports/macports-legacy-support
+          git clone --depth 1 --recursive --branch v1.6.0 https://github.com/macports/macports-legacy-support
           pushd ./macports-legacy-support
 
           CC="clang --target=x86_64-apple-macos10.7" \
