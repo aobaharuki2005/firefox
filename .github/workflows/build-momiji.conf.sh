@@ -50,7 +50,6 @@ ac_add_options --disable-dmd
 ac_add_options --disable-geckodriver
 ac_add_options --disable-profiling
 ac_add_options --disable-updater
-ac_add_options --disable-sandbox    # Sandbox cause video playing on OS X 10.7 to malfunction. OpenWV still functions without this.
 
 # ===== CUSTOMIZATION ==== #
 export MOZ_REQUIRE_SIGNING=     # Disable extension signing check
@@ -62,7 +61,8 @@ export MOZ_REQUIRE_SIGNING=     # Disable extension signing check
 
 
 # ========= Testing-specific optimizations (reference from Waterfox) ===========
-ac_add_options --enable-crashreporter    # Comment this if you need crashreporter to debug
+ac_add_options --enable-sandbox    # Experimental: re-enable sandbox
+ac_add_options --enable-crashreporter
 ac_add_options --enable-debug-symbols
 ac_add_options --disable-install-strip
 ac_add_options --enable-optimize="-Og -w"
