@@ -182,6 +182,11 @@ static const char SandboxPolicyRDD[] = R"SANDBOX_LITERAL(
   (if (< macosVersion 1015)
     (allow file-read* (literal "/private/var")))
 
+  ; VideoToolbox on 10.7 decodes H.264 in an XPC service, which is started
+  ; through xpchelper.
+  (if (<= macosVersion 1008)
+    (allow mach-lookup (global-name "com.apple.xpchelper")))
+
   (if (>= macosVersion 1013)
     (allow mach-lookup
       ; bug 1392988
