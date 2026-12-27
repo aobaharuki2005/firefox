@@ -83,13 +83,14 @@ jobs:
           cargo --version
           rustc --version
 
-      - name: Build and package
-        run: | 
-          export MOZCONFIG=$PWD/.github/workflows/build-momiji.conf.sh
-          python3 ./mach build
-          export S=180; echo "[NOTICE] Pausing for $S seconds ..."; sleep $S
-          python3 ./mach package
-          python3 ./mach buildsymbols
+      - name: Set MOZBUILD env
+        run: echo "MOZCONFIG=$PWD/.github/workflows/build-momiji.conf.sh" >> $GITHUB_ENV
+
+      - name: Build
+        run: python3 ./mach build
+
+      - name: Package
+        run: python3 ./mach package
 
       - name: Saving buildcache
         id: save-sccache-buildcache
@@ -186,6 +187,9 @@ jobs:
           path: obj-ff-dbg/dist/momiji-*.mac.dmg
           if-no-files-found: error
           retention-days: 7
+      
+      - name: Package symbols archive
+        run: python3 ./mach buildsymbols
 
       - name: Upload buildsymbols archive
         if: always()
