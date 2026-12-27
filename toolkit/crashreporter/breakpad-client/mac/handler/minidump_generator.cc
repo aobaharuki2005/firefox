@@ -286,7 +286,8 @@ void MinidumpGenerator::GatherCurrentProcessDyldInformation() {
     return;
   }
   dyldImageLoadAddress_ = mh;
-  dyldPath_ = aii->dyldPath;
+  // `dyldPath` is past the end of the structure before version 15 (10.12).
+  dyldPath_ = aii->version >= 15 ? aii->dyldPath : "/usr/lib/dyld";
   dyldSlide_ = GetCurrentProcessModuleSlide(mh, aii->sharedCacheSlide);
 }
 

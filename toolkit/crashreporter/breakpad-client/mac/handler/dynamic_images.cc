@@ -444,6 +444,8 @@ void ReadOneImageInfo(DynamicImages& images, uint64_t image_address,
     // the DynamicImage constructor below with the correct string length,
     // so it's not really wasting memory.
     file_path = ReadTaskString(images.task_, file_path_address);
+  } else if (is_dyld) {
+    file_path = "/usr/lib/dyld";
   }
 
   // Create an object representing this image and add it to our list.
@@ -520,7 +522,9 @@ void ReadImageInfo(DynamicImages& images,
   uint64_t dyld_address = (uint64_t) dyldInfo->dyldImageLoadAddress;
   if (dyld_address) {
     ReadOneImageInfo<MachBits>(images, dyld_address,
-                               (uint64_t) dyldInfo->dyldPath,
+                               dyldInfo->version >= 15
+                                   ? (uint64_t) dyldInfo->dyldPath
+                                   : 0,
                                /* file_mod_date */ 0,
                                dyldInfo->sharedCacheSlide,
                                /* is_dyld */ true);

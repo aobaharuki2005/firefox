@@ -5,6 +5,7 @@
 //! Objective-C bindings and helpers.
 
 // Forward all exports from the `objc` crate.
+use objc::runtime::{BOOL, YES};
 pub use objc::*;
 
 /// An objc class instance which contains rust data `T`.
@@ -115,8 +116,15 @@ impl<T> StrongRef<T> {
     }
 
     pub fn weak(&self) -> WeakRef<T> {
+        // Creating a weak reference to an object which doesn't allow it aborts. On 10.7 this is the
+        // case for NSWindow and NSTextView.
+        let allowed: BOOL = unsafe { msg_send![*self.ptr, allowsWeakReference] };
         WeakRef {
-            ptr: self.ptr.weak(),
+            ptr: if allowed == YES {
+                WeakRefPtr::Weak(self.ptr.weak())
+            } else {
+                WeakRefPtr::Strong(self.ptr.clone())
+            },
             _phantom: std::marker::PhantomData,
         }
     }
@@ -142,17 +150,25 @@ impl<T> StrongRef<T> {
     }
 }
 
-/// A weak objective-c reference to `T`.
 #[derive(Clone)]
-#[repr(transparent)]
+enum WeakRefPtr {
+    Weak(rc::WeakPtr),
+    Strong(rc::StrongPtr),
+}
+
+/// A weak objective-c reference to `T`, or a strong one if `T` doesn't allow weak references.
+#[derive(Clone)]
 pub struct WeakRef<T> {
-    ptr: rc::WeakPtr,
+    ptr: WeakRefPtr,
     _phantom: std::marker::PhantomData<T>,
 }
 
 impl<T> WeakRef<T> {
     pub fn lock(&self) -> Option<StrongRef<T>> {
-        let ptr = self.ptr.load();
+        let ptr = match &self.ptr {
+            WeakRefPtr::Weak(ptr) => ptr.load(),
+            WeakRefPtr::Strong(ptr) => ptr.clone(),
+        };
         if ptr.is_null() {
             None
         } else {

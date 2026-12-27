@@ -158,6 +158,10 @@ impl IPCConnector {
         let send_right = self.send;
         let recv_right = self.recv;
         let service_receive_right = ReceiveRight::new().map_err(IPCError::Serialize)?;
+        // On macOS 10.7 `bootstrap_register()` fails without a send right.
+        let _service_send_right = service_receive_right
+            .insert_send_right()
+            .map_err(IPCError::Serialize)?;
 
         const ATTEMPTS: u32 = 5;
 

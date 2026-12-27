@@ -77,6 +77,8 @@ pub enum PlatformError {
     KernelQueueError(Errno),
     #[error("Could not create a mach port: {0}")]
     MachPortAllocate(kern_return_t),
+    #[error("Could not add a mach port to a port set: {0}")]
+    MachPortMoveMember(kern_return_t),
     #[error("No more senders remain for this port")]
     NoMoreSenders,
     #[error("mach_msg() call failed with error: {0}")]
