@@ -128,8 +128,7 @@ struct ExceptionReplyMessage {
 // Only catch these three exceptions.  The other ones are nebulously defined
 // and may result in treating a non-fatal exception as fatal.
 exception_mask_t s_exception_mask = EXC_MASK_BAD_ACCESS |
-EXC_MASK_BAD_INSTRUCTION | EXC_MASK_ARITHMETIC | EXC_MASK_BREAKPOINT |
-EXC_MASK_CRASH;
+EXC_MASK_BAD_INSTRUCTION | EXC_MASK_ARITHMETIC | EXC_MASK_BREAKPOINT;
 
 
 kern_return_t ForwardException(mach_port_t task,
@@ -875,6 +874,12 @@ bool ExceptionHandler::InstallHandler() {
   }
   catch (std::bad_alloc) {
     return false;
+  }
+
+  // On 10.7 a process killed by a signal while its own thread handles
+  // EXC_CRASH never exits, not even with SIGKILL.
+  if (__builtin_available(macOS 10.12, *)) {
+    s_exception_mask |= EXC_MASK_CRASH;
   }
 
   // Save the current exception ports so that we can forward to them

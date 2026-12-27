@@ -422,7 +422,13 @@ impl MimePart<'_> {
         let mut formarg = format!("{}=", self.name);
         match self.content {
             MimePartContent::File(f) => {
-                write!(formarg, "@{}", CurlQuote(&f.display().to_string())).unwrap()
+                let path = f.display().to_string();
+                // Old versions of curl (such as 7.21.4 in macOS 10.7) don't support quoted paths.
+                if CurlQuote::is_needed(&path) {
+                    write!(formarg, "@{}", CurlQuote(&path)).unwrap()
+                } else {
+                    write!(formarg, "@{path}").unwrap()
+                }
             }
             MimePartContent::String(s) => {
                 // `@-` causes the data to be read from stdin, which is desirable to
@@ -564,6 +570,10 @@ impl Request<'_> {
 struct CurlQuote<'a>(&'a str);
 
 impl CurlQuote<'_> {
+    fn is_needed(s: &str) -> bool {
+        s.contains([',', ';', '"', '\\']) || s.trim() != s
+    }
+
     fn quoted(&self) -> String {
         let quote = std::iter::once(&b'"');
         let escaped = self.0.as_bytes().iter().flat_map(|b| match b {
@@ -590,6 +600,14 @@ impl std::fmt::Display for CurlQuote<'_> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn curl_quote_is_needed() {
+        assert!(!CurlQuote::is_needed("/Application Support/a.dmp"));
+        for path in ["/a;b", "/a,b", "/a\"b", r"C:\a", "/a "] {
+            assert!(CurlQuote::is_needed(path), "{path}");
+        }
+    }
 
     #[test]
     fn curl_quote() {
