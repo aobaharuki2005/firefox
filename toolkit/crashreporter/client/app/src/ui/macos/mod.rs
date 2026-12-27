@@ -29,10 +29,10 @@ use crate::data::Property;
 use cocoa::{
     INSApplication, INSBox, INSButton, INSColor, INSControl, INSEvent, INSFont, INSLayoutAnchor,
     INSLayoutConstraint, INSLayoutDimension, INSMenu, INSMenuItem, INSObject, INSProcessInfo,
-    INSProgressIndicator, INSRunLoop, INSScrollView, INSStackView, INSText, INSTextContainer,
-    INSTextField, INSTextView, INSView, INSWindow, NSApplication_NSEvent, NSArray_NSArrayCreation,
+    INSProgressIndicator, INSScrollView, INSStackView, INSText, INSTextContainer, INSTextField,
+    INSTextView, INSView, INSWindow, NSApplication_NSEvent, NSArray_NSArrayCreation,
     NSAttributedString_NSExtendedAttributedString, NSDictionary_NSDictionaryCreation,
-    NSMutableParagraphStyle_, NSRunLoop_NSRunLoopConveniences, NSStackView_NSStackViewGravityAreas,
+    NSMutableParagraphStyle_, NSStackView_NSStackViewGravityAreas,
     NSString_NSStringExtensionMethods, NSTextField_NSTextFieldConvenience,
     NSView_NSConstraintBasedLayoutInstallingConstraints, NSView_NSConstraintBasedLayoutLayering,
     PNSObject,
@@ -50,8 +50,7 @@ const NSControlStateValueOn: cocoa::NSControlStateValue = 1;
 /// Constant from NSLayoutConstraint.h
 const NSLayoutPriorityDefaultHigh: cocoa::NSLayoutPriority = 750.0;
 
-const MACOS_KERNEL_MAJOR_VERSION_LION: u32 = 11;
-const MACOS_KERNEL_MAJOR_VERSION_MAVERICKS: u32 = 13;
+const MACOS_KERNEL_MAJOR_VERSION_YOSEMITE: u32 = 14;
 const MACOS_KERNEL_MAJOR_VERSION_EL_CAPITAN: u32 = 15;
 const MACOS_KERNEL_MAJOR_VERSION_SIERRA: u32 = 16;
 
@@ -79,6 +78,20 @@ fn macos_kernel_major_version() -> std::result::Result<u32, ParseMacOSKernelVers
     Ok(parsed_major.unwrap())
 }
 
+/// Whether NSLayoutAnchor and NSStackView can be used (10.11+).
+fn has_layout_anchors() -> bool {
+    macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_EL_CAPITAN)
+}
+
+unsafe extern "C" {
+    fn CFRunLoopGetMain() -> *mut std::ffi::c_void;
+    fn CFRunLoopPerformBlock(
+        run_loop: *mut std::ffi::c_void,
+        mode: cocoa::id,
+        block: &block::Block<(), ()>,
+    );
+    fn CFRunLoopWakeUp(run_loop: *mut std::ffi::c_void);
+}
 
 mod objc;
 
@@ -93,6 +106,7 @@ impl UI {
         Objc::<AppDelegate>::register();
         Objc::<Button>::register();
         Objc::<Checkbox>::register();
+        Objc::<LegacyStack>::register();
         Objc::<TextView>::register();
         Objc::<Window>::register();
 
@@ -222,7 +236,10 @@ fn enqueue<F: Fn() + 'static>(f: F) {
     static RUNLOOP_MODES: Lazy<RunloopModes> = Lazy::new(RunloopModes::new);
 
     unsafe {
-        cocoa::NSRunLoop::mainRunLoop().performInModes_block_(RUNLOOP_MODES.0, &*block);
+        // This is equivalent to `-[NSRunLoop performInModes:block:]`, which requires 10.12.
+        let run_loop = CFRunLoopGetMain();
+        CFRunLoopPerformBlock(run_loop, RUNLOOP_MODES.0.0, &block);
+        CFRunLoopWakeUp(run_loop);
     }
 }
 
@@ -232,6 +249,15 @@ struct Rect(pub cocoa::NSRect);
 unsafe impl Encode for Rect {
     fn encode() -> Encoding {
         unsafe { Encoding::from_str("{CGRect={CGPoint=dd}{CGSize=dd}}") }
+    }
+}
+
+#[repr(transparent)]
+struct Size(pub cocoa::NSSize);
+
+unsafe impl Encode for Size {
+    fn encode() -> Encoding {
+        unsafe { Encoding::from_str("{CGSize=dd}") }
     }
 }
 
@@ -552,6 +578,200 @@ impl From<Objc<TextView>> for cocoa::NSTextView {
     }
 }
 
+struct LegacyStackItem {
+    view: cocoa::NSView,
+    fill_horizontal: bool,
+    fill_vertical: bool,
+    align_end: bool,
+    width: Option<u32>,
+    margin: model::Margin,
+}
+
+/// A replacement for `NSStackView` which lays out its subviews without constraints, for systems
+/// where `has_layout_anchors()` is false.
+struct LegacyStack {
+    vertical: bool,
+    rtl: bool,
+    spacing: f64,
+    items: Vec<LegacyStackItem>,
+}
+
+objc_class! {
+    impl LegacyStack: NSView {
+        #[sel(isFlipped)]
+        fn is_flipped(&mut self) -> runtime::BOOL {
+            runtime::YES
+        }
+
+        #[sel(setFrameSize:)]
+        fn set_frame_size(&mut self, size: Size) {
+            unsafe {
+                let () = msg_send![super(self.instance, class!(NSView)), setFrameSize: size.0];
+            }
+            self.layout(size.0);
+        }
+    }
+}
+
+impl LegacyStack {
+    fn into_view(self) -> cocoa::NSView {
+        cocoa::NSView(self.into_object().autorelease().instance)
+    }
+
+    fn from_view(view: cocoa::NSView) -> Option<Objc<LegacyStack>> {
+        let is_stack: runtime::BOOL =
+            unsafe { msg_send![view.0, isKindOfClass: Objc::<LegacyStack>::class()] };
+        (is_stack == runtime::YES).then(|| Objc::new(view.0))
+    }
+
+    /// Lay out the outermost stack containing the view.
+    fn update(view: cocoa::NSView) {
+        let mut outermost = None;
+        let mut current = view;
+        while !current.0.is_null() {
+            outermost = Self::from_view(current).or(outermost);
+            current = unsafe { current.superview() };
+        }
+        if let Some(stack) = outermost {
+            stack.layout(unsafe { cocoa::NSView(stack.instance).frame() }.size);
+        }
+    }
+
+    fn add(&mut self, parent: cocoa::NSView, child: cocoa::NSView, style: &model::ElementStyle) {
+        self.items.push(LegacyStackItem {
+            view: child,
+            fill_horizontal: style.horizontal_alignment == Alignment::Fill,
+            fill_vertical: style.vertical_alignment == Alignment::Fill,
+            align_end: style.horizontal_alignment == Alignment::End,
+            width: style.horizontal_size_request,
+            margin: model::Margin {
+                start: style.margin.start,
+                end: style.margin.end,
+                top: style.margin.top,
+                bottom: style.margin.bottom,
+            },
+        });
+        unsafe { parent.addSubview_(child) };
+    }
+
+    fn visible_items(&self) -> Vec<&LegacyStackItem> {
+        self.items
+            .iter()
+            .filter(|item| unsafe { item.view.isHidden() } == runtime::NO)
+            .collect()
+    }
+
+    /// The size needed to show all items (including margins) in the given width.
+    fn size_for_width(&self, width: f64) -> cocoa::NSSize {
+        let sizes: Vec<_> = self
+            .visible_items()
+            .into_iter()
+            .map(|item| item.outer_size(width))
+            .collect();
+        let max = |f: fn(&cocoa::NSSize) -> f64| sizes.iter().map(f).fold(0.0, f64::max);
+        let sum = |f: fn(&cocoa::NSSize) -> f64| {
+            sizes.iter().map(f).sum::<f64>() + self.spacing * sizes.len().saturating_sub(1) as f64
+        };
+        if self.vertical {
+            cocoa::NSSize {
+                width: max(|s| s.width),
+                height: sum(|s| s.height),
+            }
+        } else {
+            cocoa::NSSize {
+                width: sum(|s| s.width),
+                height: max(|s| s.height),
+            }
+        }
+    }
+
+    fn layout(&self, size: cocoa::NSSize) {
+        let items = self.visible_items();
+        let extra_height = if self.vertical {
+            let fill_count = items.iter().filter(|item| item.fill_vertical).count();
+            (size.height - self.size_for_width(size.width).height) / fill_count.max(1) as f64
+        } else {
+            0.0
+        };
+
+        let (mut x, mut y) = (0.0, 0.0);
+        for item in items {
+            let mut outer = item.outer_size(size.width);
+            let mut item_x = x;
+            if self.vertical {
+                if item.fill_vertical {
+                    outer.height = (outer.height + extra_height).max(0.0);
+                }
+                if item.align_end {
+                    item_x = size.width - outer.width;
+                }
+            }
+            let margin = &item.margin;
+            let width = (outer.width - (margin.start + margin.end) as f64).max(0.0);
+            let height = (outer.height - (margin.top + margin.bottom) as f64).max(0.0);
+            let start = item_x + margin.start as f64;
+            let left = if self.rtl {
+                size.width - start - width
+            } else {
+                start
+            };
+            item.set_frame(nsrect(left, y + margin.top as f64, width, height));
+
+            if self.vertical {
+                y += outer.height + self.spacing;
+            } else {
+                x += outer.width + self.spacing;
+            }
+        }
+    }
+}
+
+impl LegacyStackItem {
+    fn outer_size(&self, available_width: f64) -> cocoa::NSSize {
+        const PROGRESS_HEIGHT: f64 = 20.0;
+        // With `f32::MAX`, 10.7 leaves the checkbox image out of the width.
+        const MAX_HEIGHT: f32 = 10000.0;
+
+        let margin_width = (self.margin.start + self.margin.end) as f64;
+        let available_width = (available_width - margin_width).max(0.0);
+        let mut size = if let Some(stack) = LegacyStack::from_view(self.view) {
+            stack.size_for_width(available_width)
+        } else if cocoa::NSScrollView::try_from(self.view).is_ok() {
+            Default::default()
+        } else if cocoa::NSProgressIndicator::try_from(self.view).is_ok() {
+            cocoa::NSSize {
+                width: available_width,
+                height: PROGRESS_HEIGHT,
+            }
+        } else {
+            unsafe {
+                let cell: cocoa::id = msg_send![self.view.0, cell];
+                msg_send![cell, cellSizeForBounds: nsrect(0, 0, available_width, MAX_HEIGHT)]
+            }
+        };
+        if self.fill_horizontal {
+            size.width = available_width;
+        } else if let Some(width) = self.width {
+            size.width = size.width.max(width as f64);
+        }
+        size.width = size.width.min(available_width).ceil() + margin_width;
+        size.height = size.height.ceil() + (self.margin.top + self.margin.bottom) as f64;
+        size
+    }
+
+    fn set_frame(&self, frame: cocoa::NSRect) {
+        unsafe {
+            self.view.setFrame_(frame);
+            if let Ok(scroll) = cocoa::NSScrollView::try_from(self.view) {
+                let document: cocoa::NSView = msg_send![scroll.0, documentView];
+                if !document.0.is_null() {
+                    document.setFrameSize_(scroll.contentSize());
+                }
+            }
+        }
+    }
+}
+
 // For some reason the bindgen code for the nslayoutanchor subclasses doesn't have
 // `Into<NSLayoutAnchor>`, so we add our own.
 trait IntoNSLayoutAnchor {
@@ -632,7 +852,6 @@ impl WindowRenderer {
             // Don't release windows when closed: we retain windows at the top-level.
             nswindow.setReleasedWhenClosed_(runtime::NO);
 
-            if macos_kernel_major_version().is_ok_and(|v| v > MACOS_KERNEL_MAJOR_VERSION_LION) {
             if let Some(close) = close {
                 let nswindow = nswindow.weak();
                 close.subscribe(move |&()| {
@@ -641,14 +860,7 @@ impl WindowRenderer {
                     }
                 });
             }
-            } else {
-                if let Some(close) = close {
-                    let nswindow = nswindow.clone();
-                    close.subscribe(move |&()| {
-                            nswindow.close();
-                    });
-                }
-            }
+
             if let Some(e) = content {
                 // Use an NSBox as a container view so that the window's content can easily have
                 // constraints set up relative to the parent (they can't be set relative to the
@@ -807,14 +1019,18 @@ impl ViewRenderer {
             );
         }
 
-        if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_MAVERICKS) {
         // Set layout and writing direction based on RTL.
         unsafe {
-            view.setUserInterfaceLayoutDirection_(if self.rtl {
-                cocoa::NSUserInterfaceLayoutDirectionRightToLeft
-            } else {
-                cocoa::NSUserInterfaceLayoutDirectionLeftToRight
-            });
+            // Only available on macOS 10.8+.
+            let has_layout_direction: runtime::BOOL =
+                msg_send![view.0, respondsToSelector: sel!(setUserInterfaceLayoutDirection:)];
+            if has_layout_direction != runtime::NO {
+                view.setUserInterfaceLayoutDirection_(if self.rtl {
+                    cocoa::NSUserInterfaceLayoutDirectionRightToLeft
+                } else {
+                    cocoa::NSUserInterfaceLayoutDirectionLeftToRight
+                });
+            }
             if let Ok(control) = cocoa::NSControl::try_from(view) {
                 control.setBaseWritingDirection_(if self.rtl {
                     cocoa::NSWritingDirectionRightToLeft
@@ -823,12 +1039,13 @@ impl ViewRenderer {
                 });
             }
         }
-        }
+
         // TODO: potentially use NSView layoutMarginsGuide when we no longer need to support macOS
         // 10.15.
         let outer = self.parent;
+        let has_layout_anchors = has_layout_anchors();
 
-        if !matches!(style.horizontal_alignment, Alignment::Fill) {
+        if has_layout_anchors && !matches!(style.horizontal_alignment, Alignment::Fill) {
             if let Some(size) = style.horizontal_size_request {
                 unsafe {
                     view.widthAnchor()
@@ -838,8 +1055,7 @@ impl ViewRenderer {
             }
         }
 
-        if !self.ignore_horizontal {
-            if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_EL_CAPITAN) {
+        if has_layout_anchors && !self.ignore_horizontal {
             unsafe {
                 let la = view.leadingAnchor();
                 let ta = view.trailingAnchor();
@@ -868,11 +1084,9 @@ impl ViewRenderer {
                 }
             }
         }
-        }
 
-        if !matches!(style.vertical_alignment, Alignment::Fill) {
-            if let Some(size) = style.vertical_size_request  &&
-                macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_EL_CAPITAN) {
+        if has_layout_anchors && !matches!(style.vertical_alignment, Alignment::Fill) {
+            if let Some(size) = style.vertical_size_request {
                 unsafe {
                     view.heightAnchor()
                         .constraintGreaterThanOrEqualToConstant_(size as _)
@@ -881,9 +1095,8 @@ impl ViewRenderer {
             }
         }
 
-        if !self.ignore_vertical {
+        if has_layout_anchors && !self.ignore_vertical {
             unsafe {
-                if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_EL_CAPITAN) {
                 let ta = view.topAnchor();
                 let ba = view.bottomAnchor();
                 let pta = outer.topAnchor();
@@ -910,7 +1123,6 @@ impl ViewRenderer {
                 }
             }
         }
-        }
 
         match &style.visible {
             Property::Static(v) => {
@@ -919,6 +1131,9 @@ impl ViewRenderer {
             Property::Binding(b) => {
                 b.on_change(move |&visible| unsafe {
                     view.setHidden_((!visible).into());
+                    if !has_layout_anchors {
+                        LegacyStack::update(view);
+                    }
                 });
                 unsafe { view.setHidden_((!*b.borrow()).into()) };
             }
@@ -982,6 +1197,28 @@ impl ViewRenderer {
     }
 }
 
+fn render_legacy_stack(
+    items: Vec<Element>,
+    spacing: u32,
+    vertical: bool,
+    rtl: bool,
+) -> cocoa::NSView {
+    let sv = LegacyStack {
+        vertical,
+        rtl,
+        spacing: spacing as f64,
+        items: Vec::new(),
+    }
+    .into_view();
+    let renderer = ViewRenderer::new(rtl, sv, |parent, style, child| {
+        Objc::<LegacyStack>::new(parent.0).add(parent, child, style);
+    });
+    for item in items {
+        renderer.render(item);
+    }
+    sv
+}
+
 fn render_element(
     element_type: model::ElementType,
     style: &model::ElementStyle,
@@ -990,26 +1227,22 @@ fn render_element(
     use model::ElementType::*;
     Some(match element_type {
         VBox(model::VBox { items, spacing }) => {
-            let sv: cocoa::NSView = if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_MAVERICKS) {
-                 unsafe { StrongRef::new(cocoa::NSStackView::alloc()) }.autorelease().into()
-            } else {
-                let sv = unsafe{ StrongRef::new(cocoa::NSSplitView::alloc()) }.autorelease();
-                sv.into()
-            };
+            if !has_layout_anchors() {
+                return Some(render_legacy_stack(items, spacing, true, rtl));
+            }
+            let sv = unsafe { StrongRef::new(cocoa::NSStackView::alloc()) }.autorelease();
             unsafe {
                 sv.init();
-                if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_MAVERICKS) {
-                    std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setOrientation_(cocoa::NSUserInterfaceLayoutOrientationVertical);
-                    std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setAlignment_(cocoa::NSLayoutAttributeLeading);
-                    std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setSpacing_(spacing as _);
+                sv.setOrientation_(cocoa::NSUserInterfaceLayoutOrientationVertical);
+                sv.setAlignment_(cocoa::NSLayoutAttributeLeading);
+                sv.setSpacing_(spacing as _);
                 if style.vertical_alignment != Alignment::Fill {
                     // Make sure the vbox stays as small as its content.
-                        std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setHuggingPriority_forOrientation_(
+                    sv.setHuggingPriority_forOrientation_(
                         NSLayoutPriorityDefaultHigh,
                         cocoa::NSLayoutConstraintOrientationVertical,
                     );
                 }
-            }
             }
             let renderer = ViewRenderer::new(rtl, sv, |parent, style, child| {
                 let gravity: cocoa::NSInteger = match style.vertical_alignment {
@@ -1017,20 +1250,8 @@ fn render_element(
                     Alignment::Center => 2,
                     Alignment::End => 3,
                 };
-             if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_MAVERICKS) {
                 let parent: cocoa::NSStackView = parent.try_into().unwrap();
                 unsafe { parent.addView_inGravity_(child, gravity) };
-             } else {
-                let parent: cocoa::NSSplitView = parent.try_into().unwrap();
-                unsafe {
-                    // it's uglier with subtreeifneeded on lion because textcontainer setSize
-                    // isn't valid, so we only call it on 10.8 for now
-                    if macos_kernel_major_version().is_ok_and(|v| v > MACOS_KERNEL_MAJOR_VERSION_LION) {
-                        parent.layoutSubtreeIfNeeded();
-                    }
-                    parent.addSubview_(child)
-                };
-             };
             })
             .ignore_vertical(true);
             for item in items {
@@ -1046,26 +1267,22 @@ fn render_element(
             if affirmative_order {
                 items.reverse();
             }
-            let sv: cocoa::NSView = if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_MAVERICKS) {
-                 unsafe { StrongRef::new(cocoa::NSStackView::alloc()) }.autorelease().into()
-            } else {
-                 let sv = unsafe{ StrongRef::new(cocoa::NSSplitView::alloc()) }.autorelease();
-                 sv.into()
-            };
+            if !has_layout_anchors() {
+                return Some(render_legacy_stack(items, spacing, false, rtl));
+            }
+            let sv = unsafe { StrongRef::new(cocoa::NSStackView::alloc()) }.autorelease();
             unsafe {
                 sv.init();
-                if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_MAVERICKS) {
-                    std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setOrientation_(cocoa::NSUserInterfaceLayoutOrientationHorizontal);
-                    std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setAlignment_(cocoa::NSLayoutAttributeTop);
-                    std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setSpacing_(spacing as _);
-                    if style.vertical_alignment != Alignment::Fill {
-                        // Make sure the vbox stays as small as its content.
-                        std::mem::transmute::<cocoa::NSView, cocoa::NSStackView>(sv).setHuggingPriority_forOrientation_(
+                sv.setOrientation_(cocoa::NSUserInterfaceLayoutOrientationHorizontal);
+                sv.setAlignment_(cocoa::NSLayoutAttributeTop);
+                sv.setSpacing_(spacing as _);
+                if style.horizontal_alignment != Alignment::Fill {
+                    // Make sure the hbox stays as small as its content.
+                    sv.setHuggingPriority_forOrientation_(
                         NSLayoutPriorityDefaultHigh,
                         cocoa::NSLayoutConstraintOrientationHorizontal,
                     );
                 }
-            }
             }
             let renderer = ViewRenderer::new(rtl, sv, |parent, style, child| {
                 let gravity: cocoa::NSInteger = match style.horizontal_alignment {
@@ -1073,20 +1290,8 @@ fn render_element(
                     Alignment::Center => 2,
                     Alignment::End => 3,
                 };
-             if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_MAVERICKS) {
                 let parent: cocoa::NSStackView = parent.try_into().unwrap();
                 unsafe { parent.addView_inGravity_(child, gravity) };
-             } else {
-                let parent: cocoa::NSSplitView = parent.try_into().unwrap();
-                unsafe {
-                    // it's uglier with subtreeifneeded on lion because textcontainer setSize
-                    // isn't valid, so we only call it on 10.8 for now
-                    if macos_kernel_major_version().is_ok_and(|v| v > MACOS_KERNEL_MAJOR_VERSION_LION) {
-                        parent.layoutSubtreeIfNeeded();
-                    }
-                    parent.addSubview_(child)
-                };
-             };
             })
             .ignore_horizontal(true);
             for item in items {
@@ -1111,17 +1316,20 @@ fn render_element(
             button.into()
         }
         Label(model::Label { text, bold }) => {
-
-            let tf = if macos_kernel_major_version().is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_SIERRA) {
-              cocoa::NSTextField(unsafe {
-                cocoa::NSTextField::wrappingLabelWithString_(nsstring(""))
-              })
+            let tf = if macos_kernel_major_version()
+                .is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_SIERRA)
+            {
+                cocoa::NSTextField(unsafe {
+                    cocoa::NSTextField::wrappingLabelWithString_(nsstring(""))
+                })
             } else {
-                  let tf = cocoa::NSTextField::alloc();
+                let tf = unsafe { StrongRef::new(cocoa::NSTextField::alloc()) }.autorelease();
                 unsafe {
-                  tf.init();
-                  tf.setStringValue_(nsstring(""));
-                };
+                    tf.init();
+                    tf.setEditable_(runtime::NO);
+                    tf.setBezeled_(runtime::NO);
+                    tf.setDrawsBackground_(runtime::NO);
+                }
                 tf
             };
             unsafe { tf.setSelectable_(runtime::NO) };
@@ -1213,15 +1421,24 @@ fn render_element(
                 }
                 {
                     let container = tv.textContainer();
-                        if macos_kernel_major_version().is_ok_and(|v| v > MACOS_KERNEL_MAJOR_VERSION_LION) {
-                    container.setSize_(cocoa::NSSize {
+                    let max_size = cocoa::NSSize {
                         width: f64::MAX,
                         height: f64::MAX,
-                    });
+                    };
+                    if has_layout_anchors() {
+                        container.setSize_(max_size);
+                    } else {
+                        // `setSize:` requires 10.11.
+                        let () = msg_send![container.0, setContainerSize: max_size];
+                        tv.setMaxSize_(max_size);
                     }
                     container.setWidthTracksTextView_(runtime::YES);
                 }
-                if let Some(placeholder) = placeholder {
+                if let Some(placeholder) = placeholder.filter(|_| {
+                    // `placeholderTextColor` requires 10.10.
+                    macos_kernel_major_version()
+                        .is_ok_and(|v| v >= MACOS_KERNEL_MAJOR_VERSION_YOSEMITE)
+                }) {
                     // It's unclear why dictionaryWithObject_forKey_ takes `u64` rather than `id`
                     // arguments.
                     let attrs = cocoa::NSDictionary(
