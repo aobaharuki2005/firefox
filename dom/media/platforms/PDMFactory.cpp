@@ -20,6 +20,7 @@
 #include "VPXDecoder.h"
 #include "VideoUtils.h"
 #include "mozilla/ClearOnShutdown.h"
+#include "mozilla/Maybe.h"
 #include "mozilla/RemoteDecodeUtils.h"
 #include "mozilla/RemoteDecoderModule.h"
 #include "mozilla/RemoteMediaManagerChild.h"
@@ -971,12 +972,14 @@ media::MediaCodecsSupported PDMFactory::Supported(bool aForceRefresh) {
     return supported;
   };
 
-  static MediaCodecsSupported supported = calculate();
-  if (aForceRefresh) {
-    supported = calculate();
+  // Not a static initializer: calculate() can wait for the main thread, and
+  // macOS 10.7 holds a process-wide lock while a function static initializes.
+  constinit static Maybe<MediaCodecsSupported> sSupported;
+  if (sSupported.isNothing() || aForceRefresh) {
+    sSupported = Some(calculate());
   }
 
-  return supported;
+  return *sSupported;
 }
 
 /* static */
