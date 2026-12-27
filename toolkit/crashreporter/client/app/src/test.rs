@@ -265,7 +265,7 @@ impl GuiTest {
             ref mut mock,
             ref enable_glean,
             ..
-        } = self;
+        } = *self;
         let before_run = self.before_run.take();
         let mut test_config = Arc::new(std::mem::take(config));
 
@@ -1447,11 +1447,11 @@ fn curl_binary() {
                 return Ok(crate::std::process::success_output());
             }
 
-            // Curl strings need backslashes escaped.
-            let curl_escaped_separator = if std::path::MAIN_SEPARATOR == '\\' {
-                "\\\\"
+            // Curl strings need backslashes escaped and quoted.
+            let (curl_escaped_separator, quote) = if std::path::MAIN_SEPARATOR == '\\' {
+                ("\\\\", "\"")
             } else {
-                std::path::MAIN_SEPARATOR_STR
+                (std::path::MAIN_SEPARATOR_STR, "")
             };
 
             let expected_args: Vec<OsString> = [
@@ -1462,13 +1462,13 @@ fn curl_binary() {
                 "extra=@-;filename=extra.json;type=application/json",
                 "--form",
                 &format!(
-                    "upload_file_minidump=@\"data_dir{0}pending{0}minidump.dmp\"",
-                    curl_escaped_separator
+                    "upload_file_minidump=@{1}data_dir{0}pending{0}minidump.dmp{1}",
+                    curl_escaped_separator, quote
                 ),
                 "--form",
                 &format!(
-                    "memory_report=@\"data_dir{0}pending{0}minidump.memory.json.gz\"",
-                    curl_escaped_separator
+                    "memory_report=@{1}data_dir{0}pending{0}minidump.memory.json.gz{1}",
+                    curl_escaped_separator, quote
                 ),
                 "https://reports.example.com",
             ]
@@ -1588,11 +1588,11 @@ fn background_task_curl_fallback() {
                     return Ok(crate::std::process::success_output());
                 }
 
-                // Curl strings need backslashes escaped.
-                let curl_escaped_separator = if std::path::MAIN_SEPARATOR == '\\' {
-                    "\\\\"
+                // Curl strings need backslashes escaped and quoted.
+                let (curl_escaped_separator, quote) = if std::path::MAIN_SEPARATOR == '\\' {
+                    ("\\\\", "\"")
                 } else {
-                    std::path::MAIN_SEPARATOR_STR
+                    (std::path::MAIN_SEPARATOR_STR, "")
                 };
 
                 let expected_args: Vec<OsString> = [
@@ -1603,8 +1603,8 @@ fn background_task_curl_fallback() {
                     "extra=@-;filename=extra.json;type=application/json",
                     "--form",
                     &format!(
-                        "upload_file_minidump=@\"data_dir{0}pending{0}minidump.dmp\"",
-                        curl_escaped_separator
+                        "upload_file_minidump=@{1}data_dir{0}pending{0}minidump.dmp{1}",
+                        curl_escaped_separator, quote
                     ),
                     "https://reports.example.com",
                 ]
