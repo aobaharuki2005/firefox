@@ -97,10 +97,7 @@ NS_IMETHODIMP nsAlertsService::ShowAlert(nsIAlertNotification* aAlert,
 
   // Check if there is an optional service that handles system-level
   // notifications
-  if (StaticPrefs::alerts_useSystemBackend()) {
-    if (!mBackend) {
-      return NS_ERROR_NOT_AVAILABLE;
-    }
+  if (StaticPrefs::alerts_useSystemBackend() && mBackend) {
     return mBackend->ShowAlert(aAlert, aAlertListener);
   }
 
@@ -120,13 +117,10 @@ NS_IMETHODIMP nsAlertsService::ShowAlert(nsIAlertNotification* aAlert,
 
 NS_IMETHODIMP nsAlertsService::CloseAlert(const nsAString& aAlertName,
                                           bool aContextClosed) {
-  if (!StaticPrefs::alerts_useSystemBackend()) {
+  if (!StaticPrefs::alerts_useSystemBackend() || !mBackend) {
     nsCOMPtr<nsIAlertsService> xulBackend(nsXULAlerts::GetInstance());
     NS_ENSURE_TRUE(xulBackend, NS_ERROR_FAILURE);
     return xulBackend->CloseAlert(aAlertName, aContextClosed);
-  }
-  if (!mBackend) {
-    return NS_ERROR_NOT_AVAILABLE;
   }
 
   return mBackend->CloseAlert(aAlertName, aContextClosed);
