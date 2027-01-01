@@ -60,9 +60,12 @@ static constexpr nsLiteralString kActionSuffix = u"-moz"_ns;
 
 - (void)userNotificationCenter:(NSUserNotificationCenter*)center
        didActivateNotification:(NSUserNotification*)notification {
+  NSUserNotificationAction* additionalAction = nil;
+  if (@available(macOS 10.10, *)) {
+    additionalAction = notification.additionalActivationAction;
+  }
   mMacOSNC->OnActivate([[notification userInfo] valueForKey:@"name"],
-                       notification.activationType,
-                       notification.additionalActivationAction);
+                       notification.activationType, additionalAction);
 }
 
 - (BOOL)userNotificationCenter:(NSUserNotificationCenter*)center
@@ -227,61 +230,64 @@ MacOSNotificationCenter::ShowAlertWithCallbacks(
   aAlert->GetSilent(&isSilent);
   notification.soundName = isSilent ? nil : NSUserNotificationDefaultSoundName;
 
-  NSMutableArray* additionalActions = [[NSMutableArray alloc] init];
+  // NSUserNotificationAction and additionalActions need 10.10.
+  if (@available(macOS 10.10, *)) {
+    NSMutableArray* additionalActions = [[NSMutableArray alloc] init];
 
-  nsTArray<RefPtr<nsIAlertAction>> actions;
-  MOZ_TRY(aAlert->GetActions(actions));
+    nsTArray<RefPtr<nsIAlertAction>> actions;
+    MOZ_TRY(aAlert->GetActions(actions));
 
-  for (const RefPtr<nsIAlertAction>& action : actions) {
-    nsAutoString actionName;
-    MOZ_TRY(action->GetAction(actionName));
+    for (const RefPtr<nsIAlertAction>& action : actions) {
+      nsAutoString actionName;
+      MOZ_TRY(action->GetAction(actionName));
 
-    nsAutoString actionTitle;
-    MOZ_TRY(action->GetTitle(actionTitle));
+      nsAutoString actionTitle;
+      MOZ_TRY(action->GetTitle(actionTitle));
 
-    // Add suffix to prevent potential collision with keywords like "settings"
-    NSString* actionNameNS =
-        nsCocoaUtils::ToNSString(actionName + kActionSuffix);
-    NSString* actionTitleNS = nsCocoaUtils::ToNSString(actionTitle);
-    NSUserNotificationAction* notificationAction =
-        [NSUserNotificationAction actionWithIdentifier:actionNameNS
-                                                 title:actionTitleNS];
-    [additionalActions addObject:notificationAction];
-  }
-
-  // If this is not an application/extension alert, show additional actions
-  // dealing with permissions.
-  bool isActionable;
-  if (bundle && NS_SUCCEEDED(aAlert->GetActionable(&isActionable)) &&
-      isActionable) {
-    nsAutoString disableButtonTitle;
-    if (!hostPort.IsEmpty()) {
-      AutoTArray<nsString, 1> formatStrings = {hostPort};
-      bundle->FormatStringFromName("webActions.disableForOrigin.label",
-                                   formatStrings, disableButtonTitle);
+      // Add suffix to prevent potential collision with keywords like "settings"
+      NSString* actionNameNS =
+          nsCocoaUtils::ToNSString(actionName + kActionSuffix);
+      NSString* actionTitleNS = nsCocoaUtils::ToNSString(actionTitle);
+      NSUserNotificationAction* notificationAction =
+          [NSUserNotificationAction actionWithIdentifier:actionNameNS
+                                                   title:actionTitleNS];
+      [additionalActions addObject:notificationAction];
     }
 
-    nsAutoString settingsButtonTitle;
-    bundle->GetStringFromName("webActions.settings.label", settingsButtonTitle);
+    // If this is not an application/extension alert, show additional actions
+    // dealing with permissions.
+    bool isActionable;
+    if (bundle && NS_SUCCEEDED(aAlert->GetActionable(&isActionable)) &&
+        isActionable) {
+      nsAutoString disableButtonTitle;
+      if (!hostPort.IsEmpty()) {
+        AutoTArray<nsString, 1> formatStrings = {hostPort};
+        bundle->FormatStringFromName("webActions.disableForOrigin.label",
+                                     formatStrings, disableButtonTitle);
+      }
 
-    NSString* actionNameNS = nsCocoaUtils::ToNSString(kAlertActionDisable);
-    NSString* actionTitleNS = nsCocoaUtils::ToNSString(disableButtonTitle);
-    NSUserNotificationAction* notificationAction =
-        [NSUserNotificationAction actionWithIdentifier:actionNameNS
-                                                 title:actionTitleNS];
-    [additionalActions addObject:notificationAction];
+      nsAutoString settingsButtonTitle;
+      bundle->GetStringFromName("webActions.settings.label", settingsButtonTitle);
 
-    actionNameNS = nsCocoaUtils::ToNSString(kAlertActionSettings);
-    actionTitleNS = nsCocoaUtils::ToNSString(settingsButtonTitle);
-    notificationAction =
-        [NSUserNotificationAction actionWithIdentifier:actionNameNS
-                                                 title:actionTitleNS];
-    [additionalActions addObject:notificationAction];
+      NSString* actionNameNS = nsCocoaUtils::ToNSString(kAlertActionDisable);
+      NSString* actionTitleNS = nsCocoaUtils::ToNSString(disableButtonTitle);
+      NSUserNotificationAction* notificationAction =
+          [NSUserNotificationAction actionWithIdentifier:actionNameNS
+                                                   title:actionTitleNS];
+      [additionalActions addObject:notificationAction];
+
+      actionNameNS = nsCocoaUtils::ToNSString(kAlertActionSettings);
+      actionTitleNS = nsCocoaUtils::ToNSString(settingsButtonTitle);
+      notificationAction =
+          [NSUserNotificationAction actionWithIdentifier:actionNameNS
+                                                   title:actionTitleNS];
+      [additionalActions addObject:notificationAction];
+    }
+
+    notification.additionalActions = additionalActions;
+    notification.hasActionButton = additionalActions.count == 0;
+    [additionalActions release];
   }
-
-  notification.additionalActions = additionalActions;
-  notification.hasActionButton = additionalActions.count == 0;
-  [additionalActions release];
 
   nsAutoString name;
   rv = aAlert->GetName(name);
@@ -305,18 +311,20 @@ MacOSNotificationCenter::ShowAlertWithCallbacks(
   rv = aAlert->GetCookie(cookie);
   NS_ENSURE_SUCCESS(rv, rv);
 
-  nsCOMPtr<imgIContainer> image;
-  MOZ_TRY(aAlert->GetImage(getter_AddRefs(image)));
-  if (image) {
-    NSImage* cocoaImage = nil;
-    // TODO: Pass pres context / ComputedStyle here to support context paint
-    // properties.
-    // TODO: Do we have a reasonable size to pass around here?
-    nsCocoaUtils::CreateDualRepresentationNSImageFromImageContainer(
-        image, imgIContainer::FRAME_FIRST, nullptr, NSMakeSize(0, 0),
-        &cocoaImage);
-    notification.contentImage = cocoaImage;
-    [cocoaImage release];
+  if (@available(macOS 10.9, *)) {
+    nsCOMPtr<imgIContainer> image;
+    MOZ_TRY(aAlert->GetImage(getter_AddRefs(image)));
+    if (image) {
+      NSImage* cocoaImage = nil;
+      // TODO: Pass pres context / ComputedStyle here to support context paint
+      // properties.
+      // TODO: Do we have a reasonable size to pass around here?
+      nsCocoaUtils::CreateDualRepresentationNSImageFromImageContainer(
+          image, imgIContainer::FRAME_FIRST, nullptr, NSMakeSize(0, 0),
+          &cocoaImage);
+      notification.contentImage = cocoaImage;
+      [cocoaImage release];
+    }
   }
 
   bool inPrivateBrowsing;
