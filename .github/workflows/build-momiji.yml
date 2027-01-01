@@ -147,7 +147,7 @@ jobs:
           cp /tmp/firefox.complete.mar /tmp/Momiji-Stable.app/Contents/MacOS/firefox.complete.mar
           pushd /tmp
 
-          zip -qr "Momiji-Stable-${VERSION}_macOS10.12-10.14.zip" Momiji-Stable.app
+          zip -qr "Momiji-Stable-${VERSION}_macOS10.12-10.14_${GITHUB_SHA::7}.zip" Momiji-Stable.app
           pushd ./Momiji-Stable.app/Contents/MacOS
 
           install_name_tool -change "/usr/lib/libSystem.B.dylib" "@executable_path/libMacportsLegacySystem.B.dylib" "XUL"
@@ -161,13 +161,13 @@ jobs:
           install_name_tool -change "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText" "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText" "XUL"
           popd
 
-          zip -qr "Momiji-Stable-${VERSION}_macOS10.07-10.11.zip" Momiji-Stable.app
+          zip -qr "Momiji-Stable-${VERSION}_macOS10.07-10.11_${GITHUB_SHA::7}.zip" Momiji-Stable.app
 
       - name: Upload Momiji for macOS 10.7-10.11
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (11/4/2026)
         with:
           archive: false
-          path: /tmp/*10.07-10.11.zip
+          path: /tmp/*10.07-10.11_*.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -175,7 +175,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (11/4/2026)
         with:
           archive: false
-          path: /tmp/*10.12-10.14.zip
+          path: /tmp/*10.12-10.14_*.zip
           if-no-files-found: error
           retention-days: 7
 
