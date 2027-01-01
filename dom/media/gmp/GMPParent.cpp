@@ -390,13 +390,19 @@ nsresult GMPParent::LoadProcess() {
                        NS_ConvertUTF16toUTF8(path).get());
 
 #if defined(XP_MACOSX)
-  if (mName.EqualsLiteral("widevinecdm") && IsLegacyMacOS()) {
+  const bool legacyWidevine =
+      mName.EqualsLiteral("widevinecdm") && IsLegacyMacOS();
+  if (legacyWidevine) {
     nsAutoCString cdmPath;
     cdmPath.Assign(NS_ConvertUTF16toUTF8(path));
     cdmPath.AppendLiteral("/libwidevinecdm.dylib");
     EnsureLegacyWidevineHostFiles(
         LegacyWidevineHostDir(std::string(cdmPath.get())),
         LegacyWidevineBundledArchive());
+    nsAutoCString loadPath;
+    PrepareLegacyWidevineCdm(
+        cdmPath, nsDependentCString(LegacyWidevineShimPath().c_str()),
+        loadPath);
   }
 #endif
 
@@ -404,6 +410,7 @@ nsresult GMPParent::LoadProcess() {
     mProcess = new GMPProcessParent(NS_ConvertUTF16toUTF8(path).get());
 #if defined(XP_MACOSX) && defined(MOZ_SANDBOX)
     mProcess->SetRequiresWindowServer(mAdapter.EqualsLiteral("chromium"));
+    mProcess->SetUsesLegacyWidevineHost(legacyWidevine);
 #endif
 
 #ifdef ALLOW_GECKO_CHILD_PROCESS_ARCH

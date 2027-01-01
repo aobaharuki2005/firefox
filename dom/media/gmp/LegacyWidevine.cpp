@@ -153,6 +153,18 @@ bool ExtractedFrom(const std::string& aHostDir, const std::string& aArchive) {
          marker.st_mtimespec.tv_sec >= archive.st_mtimespec.tv_sec;
 }
 
+// The path of aName in Contents/MacOS of the running application.
+std::string BundledFilePath(const char* aName) {
+  nsCOMPtr<nsIFile> file;
+  nsAutoCString path;
+  if (NS_FAILED(NS_GetSpecialDirectory(NS_GRE_BIN_DIR, getter_AddRefs(file))) ||
+      NS_FAILED(file->AppendNative(nsDependentCString(aName))) ||
+      NS_FAILED(file->GetNativePath(path))) {
+    return std::string();
+  }
+  return std::string(path.get(), path.Length());
+}
+
 }  // namespace
 
 bool IsLegacyMacOS() {
@@ -174,16 +186,10 @@ std::string LegacyWidevineHostDir(const std::string& aCdmPath) {
 }
 
 std::string LegacyWidevineBundledArchive() {
-  // Contents/MacOS of the running application.
-  nsCOMPtr<nsIFile> file;
-  nsAutoCString path;
-  if (NS_FAILED(NS_GetSpecialDirectory(NS_GRE_BIN_DIR, getter_AddRefs(file))) ||
-      NS_FAILED(file->AppendNative(nsDependentCString(kArchiveName))) ||
-      NS_FAILED(file->GetNativePath(path))) {
-    return std::string();
-  }
-  return std::string(path.get(), path.Length());
+  return BundledFilePath(kArchiveName);
 }
+
+std::string LegacyWidevineShimPath() { return BundledFilePath(kShimName); }
 
 bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir,
                                    const std::string& aBundledArchive) {
