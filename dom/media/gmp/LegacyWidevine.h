@@ -24,6 +24,9 @@ namespace mozilla::gmp {
  * aLoadPath is aCdmPath and the result is false.
  *
  * aShimSourcePath is the path of libwvgap.dylib in the application bundle.
+ *
+ * The GMP sandbox forbids writing, so the parent process calls this before it
+ * launches the child, which then finds both files up to date.
  */
 bool PrepareLegacyWidevineCdm(const nsACString& aCdmPath,
                               const nsACString& aShimSourcePath,
@@ -49,6 +52,10 @@ bool EnsureLegacyWidevineHostFiles(const std::string& aHostDir,
 // The path of the archive shipped in the application bundle, or an empty
 // string if it cannot be determined.
 std::string LegacyWidevineBundledArchive();
+
+// The path of libwvgap.dylib in the application bundle, or an empty string if
+// it cannot be determined. Parent process only.
+std::string LegacyWidevineShimPath();
 
 // Appends the host files in the order the CDM expects after the CDM itself:
 // the media plugin helper, firefox and XUL, each with its signature.
