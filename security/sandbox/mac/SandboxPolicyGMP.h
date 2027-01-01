@@ -17,6 +17,7 @@ static const char SandboxPolicyGMP[] = R"SANDBOX_LITERAL(
   (define plugin-path (param "PLUGIN_PATH"))
   (define macosVersion (string->number (param "MAC_OS_VERSION")))
   (define plugin-binary-path (param "PLUGIN_BINARY_PATH"))
+  (define legacyWidevineHostPath (param "LEGACY_WIDEVINE_HOST_PATH"))
   (define crashPort (param "CRASH_PORT"))
   (define hasWindowServer (param "HAS_WINDOW_SERVER"))
   (define testingReadPath1 (param "TESTING_READ_PATH1"))
@@ -77,6 +78,9 @@ static const char SandboxPolicyGMP[] = R"SANDBOX_LITERAL(
       (when testingReadPath2
         (allow file-read* (subpath testingReadPath2)))))
 
+  ; Signed host files for the Widevine CDM on 10.7-10.14.
+  (when legacyWidevineHostPath
+    (allow file-read* (subpath legacyWidevineHostPath)))
 
   (if (string? crashPort)
     (allow mach-lookup (global-name crashPort)))

@@ -43,6 +43,8 @@ typedef struct _MacSandboxInfo {
   void AppendLoggingParam(std::vector<std::string>& aParams) const;
   void AppendAppPathParam(std::vector<std::string>& aParams) const;
   void AppendPluginPathParam(std::vector<std::string>& aParams) const;
+  void AppendLegacyWidevineHostPathParam(
+      std::vector<std::string>& aParams) const;
   void AppendLevelParam(std::vector<std::string>& aParams) const;
   void AppendAudioParam(std::vector<std::string>& aParams) const;
   void AppendWindowServerParam(std::vector<std::string>& aParams) const;
@@ -68,6 +70,7 @@ typedef struct _MacSandboxInfo {
 
   std::string pluginPath;
   std::string pluginBinaryPath;
+  std::string legacyWidevineHostPath;
 
   std::string testingReadPath1;
   std::string testingReadPath2;

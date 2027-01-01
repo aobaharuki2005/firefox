@@ -46,6 +46,10 @@ class GMPProcessParent final : public mozilla::ipc::GeckoChildProcessHost {
   // access, but OpenH264 decoding does not.
   void SetRequiresWindowServer(bool aRequiresWindowServer);
 
+  // Set whether or not this instance of the GMP process requires read access
+  // to the signed host files described in LegacyWidevine.h.
+  void SetUsesLegacyWidevineHost(bool aUsesLegacyWidevineHost);
+
   // Return the sandbox type to be used with this process type.
   static MacSandboxType GetMacSandboxType() { return MacSandboxType_GMP; };
 #endif
@@ -75,6 +79,9 @@ class GMPProcessParent final : public mozilla::ipc::GeckoChildProcessHost {
   // Controls whether or not the sandbox will be configured with
   // window service access.
   bool mRequiresWindowServer;
+
+  // Whether or not the sandbox allows reading the legacy Widevine host files.
+  bool mUsesLegacyWidevineHost;
 
 #  if defined(DEBUG)
   // Used to assert InitStaticMainThread() is called before the constructor.

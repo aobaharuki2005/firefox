@@ -187,6 +187,7 @@ void MacSandboxInfo::AppendAsParams(std::vector<std::string>& aParams) const {
       break;
     case MacSandboxType_GMP:
       this->AppendPluginPathParam(aParams);
+      this->AppendLegacyWidevineHostPathParam(aParams);
       this->AppendWindowServerParam(aParams);
       this->AppendReadPathParams(aParams);
       break;
@@ -222,6 +223,14 @@ void MacSandboxInfo::AppendPluginPathParam(
     std::vector<std::string>& aParams) const {
   aParams.push_back("-sbPluginPath");
   aParams.push_back(this->pluginPath);
+}
+
+void MacSandboxInfo::AppendLegacyWidevineHostPathParam(
+    std::vector<std::string>& aParams) const {
+  if (!this->legacyWidevineHostPath.empty()) {
+    aParams.push_back("-sbLegacyWidevineHostPath");
+    aParams.push_back(this->legacyWidevineHostPath);
+  }
 }
 
 /* static */
@@ -361,6 +370,10 @@ bool StartMacSandbox(MacSandboxInfo const& aInfo, std::string& aErrorMessage) {
     if (!aInfo.pluginBinaryPath.empty()) {
       params.push_back("PLUGIN_BINARY_PATH");
       params.push_back(aInfo.pluginBinaryPath.c_str());
+    }
+    if (!aInfo.legacyWidevineHostPath.empty()) {
+      params.push_back("LEGACY_WIDEVINE_HOST_PATH");
+      params.push_back(aInfo.legacyWidevineHostPath.c_str());
     }
     params.push_back("HAS_WINDOW_SERVER");
     params.push_back(aInfo.hasWindowServer ? "TRUE" : "FALSE");
@@ -793,6 +806,13 @@ bool GetPluginSandboxParamsFromArgs(int aArgc, char** aArgv,
     if ((strcmp(aArgv[i], "-sbPluginPath") == 0) && (i + 1 < aArgc)) {
       foundPluginPath = true;
       aInfo.pluginPath.assign(aArgv[i + 1]);
+      i++;
+      continue;
+    }
+
+    if ((strcmp(aArgv[i], "-sbLegacyWidevineHostPath") == 0) &&
+        (i + 1 < aArgc)) {
+      aInfo.legacyWidevineHostPath.assign(aArgv[i + 1]);
       i++;
       continue;
     }

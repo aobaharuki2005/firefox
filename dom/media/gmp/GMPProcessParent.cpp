@@ -24,6 +24,7 @@
 #include "nsFmtString.h"
 
 #if defined(XP_MACOSX) && defined(MOZ_SANDBOX)
+#  include "LegacyWidevine.h"
 #  include "mozilla/Omnijar.h"
 #  include "mozilla/Preferences.h"
 #  include "mozilla/Sandbox.h"
@@ -70,7 +71,8 @@ GMPProcessParent::GMPProcessParent(const std::string& aGMPPath)
       mUseXpcom(StaticPrefs::media_gmp_use_minimal_xpcom())
 #if defined(XP_MACOSX) && defined(MOZ_SANDBOX)
       ,
-      mRequiresWindowServer(false)
+      mRequiresWindowServer(false),
+      mUsesLegacyWidevineHost(false)
 #endif
 {
   MOZ_COUNT_CTOR(GMPProcessParent);
@@ -257,6 +259,10 @@ void GMPProcessParent::SetRequiresWindowServer(bool aRequiresWindowServer) {
   mRequiresWindowServer = aRequiresWindowServer;
 }
 
+void GMPProcessParent::SetUsesLegacyWidevineHost(bool aUsesLegacyWidevineHost) {
+  mUsesLegacyWidevineHost = aUsesLegacyWidevineHost;
+}
+
 bool GMPProcessParent::FillMacSandboxInfo(MacSandboxInfo& aInfo) {
   aInfo.type = MacSandboxType_GMP;
   aInfo.hasWindowServer = mRequiresWindowServer;
@@ -300,6 +306,11 @@ bool GMPProcessParent::FillMacSandboxInfo(MacSandboxInfo& aInfo) {
       "GMPProcessParent::FillMacSandboxInfo: "
       "resolved plugin dir path: {}",
       resolvedPluginPath.get());
+
+  if (mUsesLegacyWidevineHost) {
+    aInfo.legacyWidevineHostPath =
+        LegacyWidevineHostDir(aInfo.pluginPath + "/libwidevinecdm.dylib");
+  }
 
   if (!mozilla::IsPackagedBuild()) {
     GMP_LOG_DEBUG(
