@@ -2038,6 +2038,12 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
       // WindowServer. This is part of the current main-thread CA transaction.
       [CATransaction begin];
       [CATransaction setDisableActions:YES];
+      // Moving the view to another window (see HideWindowChrome) makes Lion
+      // replace the hosting view's backing layer, leaving mRootCALayer on the
+      // old one.
+      if (mRootCALayer.superlayer != mPixelHostingView.layer) {
+        [mPixelHostingView.layer addSublayer:mRootCALayer];
+      }
       mRootCALayer.position = NSZeroPoint;
       mRootCALayer.bounds = mPixelHostingView.bounds;
       [CATransaction commit];
