@@ -10,12 +10,52 @@ using namespace mozilla;
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <LocalAuthentication/LocalAuthentication.h>
+#include <Security/Authorization.h>
+#include <Security/AuthorizationTags.h>
 
 static const int32_t kPasswordNotSetErrorCode = -1000;
 
-nsresult ReauthenticateUserMacOS(const nsAString& aPrompt,
-                                 /* out */ bool& aReauthenticated,
-                                 /* out */ bool& aIsBlankPassword) {
+// Used before 10.12. LAContext is nil before 10.10, so its reply block would
+// never run. 10.10 throws on LAPolicyDeviceOwnerAuthentication, and 10.11 fails
+// with -1000, which would be mistaken for kPasswordNotSetErrorCode.
+static nsresult ReauthenticateUserWithAuthorizationServices(
+    const nsAString& aPrompt, /* out */ bool& aReauthenticated) {
+  NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+
+  // aPrompt is only a sentence fragment, because LocalAuthentication adds the
+  // application name. This dialog shows the text as it is.
+  NSString* prompt = [NSString
+      stringWithFormat:@"%@: %@.\n\n",
+                       [[NSBundle mainBundle]
+                           objectForInfoDictionaryKey:@"CFBundleName"],
+                       mozilla::XPCOMStringToNSString(aPrompt)];
+  const char* promptUTF8 = [prompt UTF8String];
+
+  AuthorizationItem right = {"system.login.screensaver", 0, nullptr, 0};
+  AuthorizationRights rights = {1, &right};
+  AuthorizationItem promptItem = {kAuthorizationEnvironmentPrompt,
+                                  strlen(promptUTF8),
+                                  const_cast<char*>(promptUTF8), 0};
+  AuthorizationEnvironment environment = {1, &promptItem};
+  AuthorizationFlags flags =
+      kAuthorizationFlagInteractionAllowed | kAuthorizationFlagExtendRights;
+
+  AuthorizationRef authorization = nullptr;
+  OSStatus status =
+      AuthorizationCreate(&rights, &environment, flags, &authorization);
+  aReauthenticated = status == errAuthorizationSuccess;
+  if (authorization) {
+    AuthorizationFree(authorization, kAuthorizationFlagDestroyRights);
+  }
+
+  [pool release];
+  return NS_OK;
+}
+
+API_AVAILABLE(macos(10.12))
+static nsresult ReauthenticateUserWithLocalAuthentication(
+    const nsAString& aPrompt, /* out */ bool& aReauthenticated,
+    /* out */ bool& aIsBlankPassword) {
   // The idea here is that we ask to be authorized to unlock the user's session.
   // This should cause a prompt to come up for the user asking them for their
   // password. If they correctly enter it, we'll set aReauthenticated to true.
@@ -58,4 +98,15 @@ nsresult ReauthenticateUserMacOS(const nsAString& aPrompt,
 
   [context release];
   return NS_OK;
+}
+
+nsresult ReauthenticateUserMacOS(const nsAString& aPrompt,
+                                 /* out */ bool& aReauthenticated,
+                                 /* out */ bool& aIsBlankPassword) {
+  if (@available(macOS 10.12, *)) {
+    return ReauthenticateUserWithLocalAuthentication(aPrompt, aReauthenticated,
+                                                     aIsBlankPassword);
+  }
+  aIsBlankPassword = false;
+  return ReauthenticateUserWithAuthorizationServices(aPrompt, aReauthenticated);
 }
