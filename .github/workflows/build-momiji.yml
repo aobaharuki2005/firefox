@@ -42,7 +42,7 @@ jobs:
         id: bootstrap-build-deps
         run: |
           if [ ! -d "$HOME/.mozbuild" ]; then
-            ./mach bootstrap --exclude clang-dist clang-tools dump_syms fix-stacks glean indices minidump-stackwalk onnxruntime profiler-node-tools rustc-dist-toolchain searchfox-cli socorro-cli stmo-cli treeherder-cli webspec-index profiler-cli samply profiler-node-tools clang-tidy clang-dist-toolchain --ignore-homebrew --application-choice=browser
+            ./mach bootstrap --exclude clang-dist clang-tools fix-stacks glean indices minidump-stackwalk onnxruntime profiler-node-tools rustc-dist-toolchain searchfox-cli socorro-cli stmo-cli treeherder-cli webspec-index profiler-cli samply profiler-node-tools clang-tidy clang-dist-toolchain --ignore-homebrew --application-choice=browser
             # Remove redundant tools
             pushd $HOME/.mozbuild; rm -rf MacOSX26.5.sdk clang-dist-toolchain.tar.xz clang-tools fix-stacks glean indices mach_func_cache machrc minidump-stackwalk onnxruntime-x86_64-apple-darwin profiler-node-tools rustc-dist-toolchain.tar.xz samply srcdirs toolchains; popd
             pip install --quiet gdown
@@ -83,12 +83,14 @@ jobs:
           cargo --version
           rustc --version
 
-      - name: Build and package
-        run: | 
-          export MOZCONFIG=$PWD/.github/workflows/build-momiji.conf.sh
-          python3 ./mach build
-          export S=180; echo "[NOTICE] Pausing for $S seconds ..."; sleep $S
-          python3 ./mach package
+      - name: Set MOZBUILD env
+        run: echo "MOZCONFIG=$PWD/.github/workflows/build-momiji.conf.sh" >> $GITHUB_ENV
+
+      - name: Build
+        run: python3 ./mach build
+
+      - name: Package
+        run: python3 ./mach package
 
       - name: Emergency stop in case build timeout
         if: cancelled() || failure()
@@ -149,7 +151,7 @@ jobs:
           cp /tmp/firefox.complete.mar /tmp/Momiji-Rolling.app/Contents/MacOS/firefox.complete.mar
           pushd /tmp
 
-          zip -qr "Momiji-Rolling-${VERSION}_macOS10.12-10.14.zip" Momiji-Rolling.app
+          zip -qr "Momiji-Rolling-${VERSION}_macOS10.12-10.14_${GITHUB_SHA::7}.zip" Momiji-Rolling.app
           pushd ./Momiji-Rolling.app/Contents/MacOS
 
           install_name_tool -change "/usr/lib/libSystem.B.dylib" "@executable_path/libMacportsLegacySystem.B.dylib" "XUL"
@@ -163,13 +165,13 @@ jobs:
           install_name_tool -change "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText" "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/CoreText.framework/Versions/A/CoreText" "XUL"
           popd
 
-          zip -qr "Momiji-Rolling-${VERSION}_macOS10.07-10.11.zip" Momiji-Rolling.app
+          zip -qr "Momiji-Rolling-${VERSION}_macOS10.07-10.11_${GITHUB_SHA::7}.zip" Momiji-Rolling.app
 
       - name: Upload Momiji for macOS 10.7-10.11
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (11/4/2026)
         with:
           archive: false
-          path: /tmp/*10.07-10.11.zip
+          path: /tmp/*10.07-10.11_*.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -177,7 +179,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (11/4/2026)
         with:
           archive: false
-          path: /tmp/*10.12-10.14.zip
+          path: /tmp/*10.12-10.14_*.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -189,3 +191,15 @@ jobs:
           path: obj-ff-dbg/dist/momiji-*.mac.dmg
           if-no-files-found: error
           retention-days: 7
+      
+      # - name: Package symbols archive
+      #   run: python3 ./mach buildsymbols
+
+      # - name: Upload buildsymbols archive
+      #   if: always()
+      #   uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1 (11/4/2026)
+      #   with:
+      #     archive: false
+      #     path: obj-ff-dbg/dist/momiji-*.crashreporter-symbols.zip
+      #     if-no-files-found: error
+      #     retention-days: 7
